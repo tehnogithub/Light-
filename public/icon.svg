@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="ledRing" x1="88" y1="88" x2="424" y2="424" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF8430" />
+      <stop offset="35%" stop-color="#F43F5E" />
+      <stop offset="70%" stop-color="#6366F1" />
+      <stop offset="100%" stop-color="#22D3EE" />
+    </linearGradient>
+    <radialGradient id="ambient" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FF8430" stop-opacity="0.18" />
+      <stop offset="65%" stop-color="#6366F1" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#0B0D12" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#0B0D12" />
+  <circle cx="256" cy="256" r="220" fill="url(#ambient)" />
+  <circle cx="256" cy="256" r="148" stroke="url(#ledRing)" stroke-width="34" />
+  <circle cx="256" cy="256" r="76" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="4" />
+  <path
+    d="M256 176V336M256 176L302 214L224 274M256 336L302 298L224 238"
+    stroke="#F8FAFC"
+    stroke-width="20"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>

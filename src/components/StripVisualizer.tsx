@@ -1,0 +1,130 @@
+import type { EffectId, LedStrip } from '../types';
+import { rgbCss } from '../utils/color';
+
+interface StripVisualizerProps {
+  strips: LedStrip[];
+}
+
+const DIODE_COUNT = 24;
+
+function getStripGradient(strip: LedStrip): string {
+  const { color, effect } = strip;
+  if (!strip.power) {
+    return 'linear-gradient(90deg, #1E2430 0%, #242B38 50%, #1E2430 100%)';
+  }
+  if (effect === 'rainbow') {
+    return 'linear-gradient(90deg, #FF3B5C 0%, #FF9F1C 16%, #FFE600 32%, #2DD881 48%, #22B8CF 64%, #5C6BFF 80%, #E03CC4 92%, #FF3B5C 100%)';
+  }
+  if (effect === 'fade') {
+    return `linear-gradient(90deg, ${rgbCss(color)} 0%, rgba(168,85,247,0.95) 35%, rgba(34,211,238,0.95) 68%, ${rgbCss(color)} 100%)`;
+  }
+  if (effect === 'chase') {
+    return `linear-gradient(90deg, rgba(${color.r},${color.g},${color.b},0.16) 0%, ${rgbCss(color)} 22%, rgba(${color.r},${color.g},${color.b},0.16) 44%, ${rgbCss(color)} 72%, rgba(${color.r},${color.g},${color.b},0.16) 100%)`;
+  }
+  if (effect === 'jump') {
+    return 'linear-gradient(90deg, #FF4D4F 0%, #FF4D4F 25%, #22C55E 25%, #22C55E 50%, #3B82F6 50%, #3B82F6 75%, #F59E0B 75%, #F59E0B 100%)';
+  }
+  return `linear-gradient(90deg, ${rgbCss(color)}, ${rgbCss(color)})`;
+}
+
+function getAnimationStyle(effect: EffectId, speed: number, power: boolean): React.CSSProperties {
+  if (!power || effect === 'static') return {};
+  const duration = Math.max(0.45, 5.2 - (speed / 100) * 4.5);
+
+  if (effect === 'rainbow' || effect === 'fade' || effect === 'chase' || effect === 'jump') {
+    return {
+      backgroundSize: '200% 100%',
+      animation: `led-marquee ${duration.toFixed(2)}s linear infinite`,
+    };
+  }
+  if (effect === 'breathe') {
+    return {
+      animation: `led-breathe ${(duration * 1.15).toFixed(2)}s ease-in-out infinite`,
+    };
+  }
+  if (effect === 'strobe') {
+    return {
+      animation: `led-strobe ${Math.max(0.18, duration * 0.35).toFixed(2)}s steps(1) infinite`,
+    };
+  }
+  return {};
+}
+
+export function StripVisualizer({ strips }: StripVisualizerProps) {
+  if (strips.length === 0) {
+    return (
+      <div className="rounded-xl border border-white/[0.08] bg-[#10131A] px-5 py-6 text-center text-sm text-slate-400">
+        Выберите хотя бы одну ленту в списке слева, чтобы увидеть предварительный просмотр свечения.
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      {strips.slice(0, 4).map((strip) => {
+        const intensity = strip.power ? Math.max(0.15, strip.brightness / 100) : 0;
+        const glowColor = strip.effect === 'rainbow' ? 'rgba(99, 102, 241, 0.55)' : rgbCss(strip.color, 0.65);
+
+        return (
+          <div key={strip.id} className="space-y-1.5">
+            <div className="flex items-center justify-between gap-4 text-xs text-slate-400">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-medium text-slate-200 truncate">{strip.name}</span>
+                <span aria-hidden="true" className="text-slate-600">·</span>
+                <span className="truncate">{strip.room}</span>
+              </div>
+              <span className="font-mono tabular-nums whitespace-nowrap shrink-0 text-slate-400">
+                {strip.power ? `${strip.brightness}%` : 'Выкл'}
+              </span>
+            </div>
+
+            {/* Physical PCB-style LED strip bar */}
+            <div className="relative h-7 rounded-lg bg-[#0D1017] border border-white/[0.08] px-3 flex items-center overflow-hidden">
+              {/* Soft optical spill */}
+              <div
+                aria-hidden="true"
+                className="led-anim absolute inset-x-2 top-1/2 -translate-y-1/2 h-3 rounded-full blur-md transition-[opacity,background-image,box-shadow] duration-200"
+                style={{
+                  backgroundImage: getStripGradient(strip),
+                  opacity: intensity * 0.85,
+                  boxShadow: strip.power ? `0 0 18px ${glowColor}` : 'none',
+                  ...getAnimationStyle(strip.effect, strip.speed, strip.power),
+                }}
+              />
+
+              {/* Diffused continuous bar */}
+              <div
+                aria-hidden="true"
+                className="led-anim relative h-2 w-full rounded-full transition-[opacity,background-image] duration-200"
+                style={{
+                  backgroundImage: getStripGradient(strip),
+                  opacity: strip.power ? 0.25 + intensity * 0.75 : 0.45,
+                  ...getAnimationStyle(strip.effect, strip.speed, strip.power),
+                }}
+              />
+
+              {/* Individual SMD 5050 diode dividers */}
+              <div aria-hidden="true" className="pointer-events-none absolute inset-x-3 inset-y-0 flex items-center justify-between">
+                {Array.from({ length: DIODE_COUNT }).map((_, i) => (
+                  <span
+                    key={i}
+                    className="w-[3px] h-[5px] rounded-[1px]"
+                    style={{
+                      backgroundColor: strip.power ? 'rgba(255,255,255,0.62)' : 'rgba(148,163,184,0.2)',
+                      opacity: strip.power ? 0.35 + intensity * 0.65 : 0.45,
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+        );
+      })}
+      {strips.length > 4 && (
+        <p className="text-xs text-slate-500">
+          И ещё {strips.length - 4} {strips.length - 4 === 1 ? 'лента' : 'ленты'} синхронизируются с тем же сигналом.
+        </p>
+      )}
+    </div>
+  );
+}
