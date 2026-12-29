@@ -3,12 +3,15 @@ export type ProtocolId = 'lotus' | 'magic' | 'ideal-t1' | 'ideal-t2' | 'triones'
 export type EffectId =
   | 'static'
   | 'spectrum-flow'
+  | 'rainbow-wave'
   | 'rainbow'
   | 'breathe'
   | 'fade'
   | 'strobe'
   | 'chase'
   | 'jump';
+
+export type RainbowDirection = 'ltr' | 'rtl';
 
 export type AppTab = 'devices' | 'control' | 'schedules' | 'scenes' | 'protocols';
 
@@ -47,6 +50,8 @@ export interface RGB {
 
 export type IdealBrightnessMode = 'byte7' | 'rgb' | 'light' | 'byte15';
 
+export type IdealMultMode = 'short' | 'palette';
+
 export interface LedStrip {
   id: string;
   name: string;
@@ -61,6 +66,11 @@ export interface LedStrip {
   effect: EffectId;
   speed: number; // 1..100
   idealBrightnessMode?: IdealBrightnessMode;
+  idealMultMode?: IdealMultMode;
+  rainbowDirection?: RainbowDirection;
+  idealRainbowMultCode?: number; // documented hardware MULT slot 0..9 (9 = running gradient)
+  magicModeSubtype?: 3 | 6; // 0x03 = classic RGB modes (0x87..0x96), 0x06 = addressable IC modes (0x00..0xD4)
+  magicEffectCode?: number; // 0..255 (default 0x8A = Gradient RGBYCMW)
   bleDeviceId?: string;
   bleDeviceName?: string;
   serviceUuid?: string;
@@ -77,6 +87,8 @@ export interface LedScene {
   brightness: number;
   effect: EffectId;
   speed: number;
+  rainbowDirection?: RainbowDirection;
+  idealRainbowMultCode?: number;
   isPreset?: boolean;
 }
 

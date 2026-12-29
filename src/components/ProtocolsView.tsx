@@ -57,9 +57,9 @@ export function ProtocolsView({
 
         <div className="lg:col-span-4 rounded-2xl border border-white/[0.08] bg-[#12151D] p-5 space-y-4">
           <div className="space-y-1.5">
-            <h2 className="text-sm font-semibold text-slate-200">Резервная копия</h2>
+            <h2 className="text-sm font-semibold text-slate-200">Файл настроек (.json)</h2>
             <p className="text-xs leading-relaxed text-slate-400">
-              Сохраните список лент, расписания, сцены и избранные цвета в файл, чтобы перенести на другой телефон или ПК.
+              Сохраните ленты, пресет «Волна радуги» (направление и слот MULT), расписания, сцены и цвета в файл, чтобы загружать и применять их в любой момент.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

@@ -1,6 +1,6 @@
 import { Link2, Link2Off, Trash2, X } from 'lucide-react';
 import type { IdealBrightnessMode, LedStrip, ProtocolId } from '../types';
-import { ALL_PROTOCOL_IDS, PROTOCOL_SPECS } from '../protocols/encoders';
+import { ALL_PROTOCOL_IDS, IDEAL_MULT_EFFECTS, PROTOCOL_SPECS } from '../protocols/encoders';
 
 export type IdealTestVariant =
   | 't1-on'
@@ -11,12 +11,16 @@ export type IdealTestVariant =
   | 't2-brt-rgb'
   | 't2-brt-light'
   | 't2-brt-byte15'
+  | 't2-mult-0'
   | 't2-mult-1'
   | 't2-mult-2'
   | 't2-mult-3'
   | 't2-mult-4'
   | 't2-mult-5'
-  | 't2-mult-6';
+  | 't2-mult-6'
+  | 't2-mult-7'
+  | 't2-mult-8'
+  | 't2-mult-9';
 
 interface DeviceSettingsModalProps {
   strip: LedStrip | null;
@@ -226,19 +230,23 @@ export function DeviceSettingsModal({
               {strip.protocol === 'ideal-t2' && (
                 <div className="pt-2 border-t border-white/[0.06] space-y-2">
                   <p className="text-[11px] leading-relaxed text-slate-500">
-                    Поиск волны радуги (как на видео): безопасные встроенные эффекты MULT #1–#6.
+                    Встроенные эффекты ideal LED+ T2 (MULT #0–#9). Для плавного кругового перехода цвет за цветом — #9 Градиент.
                   </p>
-                  <div className="grid grid-cols-3 gap-2">
-                    {([1, 2, 3, 4, 5, 6] as const).map((num) => (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {IDEAL_MULT_EFFECTS.map((eff) => (
                       <button
-                        key={num}
+                        key={eff.code}
                         type="button"
                         onClick={() =>
-                          void onTestIdealCommand(strip, `t2-mult-${num}` as IdealTestVariant)
+                          void onTestIdealCommand(strip, `t2-mult-${eff.code}` as IdealTestVariant)
                         }
-                        className="px-2.5 py-2 rounded-lg text-xs font-medium bg-white/[0.07] text-slate-200 hover:bg-white/[0.14] transition-colors tabular-nums"
+                        className={`px-2.5 py-2 rounded-lg text-xs font-medium text-left transition-colors tabular-nums ${
+                          eff.code === 9
+                            ? 'bg-sky-500/20 text-sky-100 border border-sky-400/40 hover:bg-sky-500/30'
+                            : 'bg-white/[0.07] text-slate-200 hover:bg-white/[0.14]'
+                        }`}
                       >
-                        MULT #{num}
+                        #{eff.code} {eff.shortLabel}
                       </button>
                     ))}
                   </div>

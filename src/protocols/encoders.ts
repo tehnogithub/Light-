@@ -1,9 +1,10 @@
-import type { EffectId, EffectSpec, EncodedPacket, IdealBrightnessMode, LedScene, ProtocolId, ProtocolSpec, RGB } from '../types';
+import type { EffectId, EffectSpec, EncodedPacket, IdealBrightnessMode, LedScene, ProtocolId, ProtocolSpec, RGB, RainbowDirection } from '../types';
 import { clamp } from '../utils/color';
 import { aes128EncryptBlock } from './aes128';
 
 export const EFFECT_LIST: EffectSpec[] = [
   { id: 'static', label: 'Статичный свет', shortLabel: 'Статика', isStatic: true },
+  { id: 'rainbow-wave', label: 'Волна радуги (влево / вправо)', shortLabel: 'Волна радуги' },
   { id: 'spectrum-flow', label: 'Плавный спектр (все цвета)', shortLabel: 'Спектр' },
   { id: 'rainbow', label: 'Плавная радуга', shortLabel: 'Радуга' },
   { id: 'breathe', label: 'Дыхание', shortLabel: 'Дыхание' },
@@ -31,10 +32,11 @@ export const PROTOCOL_SPECS: Record<ProtocolId, ProtocolSpec> = {
     effectCodes: {
       static: null,
       'spectrum-flow': null,
-      rainbow: 0x87,
+      'rainbow-wave': 0x8a,
+      rainbow: 0x8a,
       breathe: 0x8b,
-      fade: 0x92,
-      jump: 0x88,
+      fade: 0x89,
+      jump: 0x87,
       chase: 0x95,
       strobe: 0x96,
     },
@@ -62,10 +64,11 @@ export const PROTOCOL_SPECS: Record<ProtocolId, ProtocolSpec> = {
     effectCodes: {
       static: null,
       'spectrum-flow': null,
-      rainbow: 0x87,
+      'rainbow-wave': 0x8a,
+      rainbow: 0x8a,
       breathe: 0x8b,
-      fade: 0x92,
-      jump: 0x88,
+      fade: 0x89,
+      jump: 0x87,
       chase: 0x95,
       strobe: 0x96,
     },
@@ -91,6 +94,7 @@ export const PROTOCOL_SPECS: Record<ProtocolId, ProtocolSpec> = {
     effectCodes: {
       static: null,
       'spectrum-flow': null,
+      'rainbow-wave': 1,
       rainbow: 1,
       breathe: 4,
       fade: 2,
@@ -120,12 +124,13 @@ export const PROTOCOL_SPECS: Record<ProtocolId, ProtocolSpec> = {
     effectCodes: {
       static: null,
       'spectrum-flow': null,
-      rainbow: 1,
+      'rainbow-wave': 9,
+      rainbow: 9,
       breathe: 3,
-      fade: 2,
-      jump: 4,
-      chase: 5,
-      strobe: 6,
+      fade: 8,
+      jump: 0,
+      chase: 7,
+      strobe: 1,
     },
   },
   triones: {
@@ -146,6 +151,7 @@ export const PROTOCOL_SPECS: Record<ProtocolId, ProtocolSpec> = {
     effectCodes: {
       static: null,
       'spectrum-flow': null,
+      'rainbow-wave': 0x25,
       rainbow: 0x25,
       breathe: 0x26,
       fade: 0x2a,
@@ -236,6 +242,18 @@ export const DEFAULT_SCENES: LedScene[] = [
     brightness: 12,
     effect: 'static',
     speed: 15,
+    isPreset: true,
+  },
+  {
+    id: 'rainbow-wave-preset',
+    name: 'Волна радуги',
+    description: 'Плавный переход цвет за цветом по кругу (MULT #9 — бегущий градиент) с выбором направления.',
+    color: { r: 232, g: 52, b: 196 },
+    brightness: 75,
+    effect: 'rainbow-wave',
+    speed: 25,
+    rainbowDirection: 'ltr',
+    idealRainbowMultCode: 9,
     isPreset: true,
   },
   {
@@ -351,11 +369,63 @@ export function encodeIdealLightCommand(brightness: number): EncodedPacket {
   return makeIdealBlock(payload).build(`LIGHT ${b}%`);
 }
 
-export function encodeIdealMultEffect(code: number, speed: number): EncodedPacket {
-  const safeCode = clamp(Math.round(code), 1, 6);
+/**
+ * Documented TYPE2 MULT effect indices from 8none1/idealLED app_protocol.md (0..9).
+ * 9 = "A running gradient" (smooth continuous color-by-color rainbow wave).
+ * 2 = "Fill from the start" (fills LED-by-LED).
+ */
+export const IDEAL_MULT_EFFECTS: ReadonlyArray<{ code: number; label: string; shortLabel: string }> = [
+  { code: 9, label: 'Плавный градиент', shortLabel: 'Градиент' },
+  { code: 0, label: 'Бегущие сегменты', shortLabel: 'Сегменты' },
+  { code: 8, label: 'Мягкие сегменты', shortLabel: 'Мягкие' },
+  { code: 7, label: 'Со шлейфом', shortLabel: 'Шлейф' },
+  { code: 5, label: 'Длинная полоса', shortLabel: 'Полоса' },
+  { code: 4, label: 'Точки', shortLabel: 'Точки' },
+  { code: 6, label: 'Накопление', shortLabel: 'Накопл.' },
+  { code: 3, label: 'Из середины', shortLabel: 'Середина' },
+  { code: 2, label: 'С начала (по 1 диоду)', shortLabel: 'По 1' },
+  { code: 1, label: 'Искры', shortLabel: 'Искры' },
+];
+
+// 6 pure full-spectrum rainbow colors (18 bytes: R,G,B x 6) — fits in a single 20-byte BLE packet
+export const RAINBOW_PALETTE_BYTES = new Uint8Array([
+  255, 0, 0,     // Красный
+  255, 128, 0,   // Оранжевый
+  255, 255, 0,   // Жёлтый
+  0, 255, 0,     // Зелёный
+  0, 96, 255,    // Синий
+  190, 0, 255,   // Фиолетовый
+]);
+
+export function encodeIdealMultEffect(
+  code: number,
+  speed: number,
+  direction: RainbowDirection = 'ltr',
+): EncodedPacket {
+  const safeCode = clamp(Math.round(code), 0, 9);
   const spd = clamp(Math.round(speed), 1, 100);
-  const payload = [0x07, ...asciiBytes('MULT'), safeCode, 0x01, spd];
-  return makeIdealBlock(payload).build(`MULT #${safeCode} (${spd}%)`);
+  const dirByte = direction === 'rtl' ? 0x00 : 0x01;
+  const payload = [0x07, ...asciiBytes('MULT'), safeCode, dirByte, spd];
+  const dirLabel = direction === 'rtl' ? '←' : '→';
+  return makeIdealBlock(payload).build(`MULT #${safeCode} ${dirLabel} (${spd}%)`);
+}
+
+export function encodeIdealMultHeader(
+  code: number,
+  speed: number,
+  direction: RainbowDirection = 'ltr',
+  brightness = 100,
+  colorCount = 6,
+): EncodedPacket {
+  const safeCode = clamp(Math.round(code), 0, 9);
+  const spd = clamp(Math.round(speed), 1, 100);
+  const brt = clamp(Math.round(brightness), 1, 100);
+  const dirByte = direction === 'rtl' ? 0x00 : 0x01;
+  const count = clamp(Math.round(colorCount), 1, 16);
+  // [len=0x0A, 'M','U','L','T', modelIndex, rev, 100, speed, colorCount, brightness/saturation]
+  const payload = [0x0a, ...asciiBytes('MULT'), safeCode, dirByte, 100, spd, count, brt];
+  const dirLabel = direction === 'rtl' ? '←' : '→';
+  return makeIdealBlock(payload).build(`10 MULT #${safeCode} ${dirLabel} (${count} цв., ${spd}%)`);
 }
 
 function buildIdealSglsPacket(
@@ -474,6 +544,22 @@ export function encodeBrightness(
   return encodeColor('triones', currentColor, b);
 }
 
+export const MAGIC_CLASSIC_EFFECTS: ReadonlyArray<{ code: number; label: string }> = [
+  { code: 0x8a, label: 'Градиент 7 цв.' },
+  { code: 0x89, label: 'Градиент RGB' },
+  { code: 0x88, label: 'Смена 7 цв.' },
+  { code: 0x87, label: 'Смена RGB' },
+  { code: 0x92, label: 'Перелив' },
+  { code: 0x95, label: 'Бегущий' },
+];
+
+export interface EffectEncodeOptions {
+  rainbowDirection?: RainbowDirection;
+  idealRainbowMultCode?: number;
+  magicModeSubtype?: 3 | 6;
+  magicEffectCode?: number;
+}
+
 export function encodeEffect(
   protocol: ProtocolId,
   effect: EffectId,
@@ -481,47 +567,68 @@ export function encodeEffect(
   brightness: number,
   speed: number,
   idealBrightnessMode: IdealBrightnessMode = 'light',
+  options?: EffectEncodeOptions,
 ): EncodedPacket {
   if (effect === 'static' || effect === 'spectrum-flow') {
     return encodeColor(protocol, currentColor, brightness, idealBrightnessMode);
   }
 
-  const code = PROTOCOL_SPECS[protocol].effectCodes[effect] ?? 0x87;
+  const baseCode = PROTOCOL_SPECS[protocol].effectCodes[effect] ?? 0x8a;
   const spd = clamp(Math.round(speed), 1, 100);
 
   if (protocol === 'lotus') {
+    const code =
+      effect === 'rainbow-wave' && typeof options?.magicEffectCode === 'number'
+        ? clamp(Math.round(options.magicEffectCode), 0, 255)
+        : baseCode;
+    const subType = effect === 'rainbow-wave' ? (options?.magicModeSubtype ?? 0x03) : 0x03;
     return {
-      commandLabel: `Режим 0x${code.toString(16).toUpperCase()}`,
-      bytes: new Uint8Array([0x7e, 0x00, 0x03, code, 0x03, 0x00, 0x00, 0x00, 0xef]),
+      commandLabel: `Режим 0x${code.toString(16).toUpperCase().padStart(2, '0')} (тип 0x0${subType})`,
+      bytes: new Uint8Array([0x7e, 0x00, 0x03, code, subType, 0x00, 0x00, 0x00, 0xef]),
       encrypted: false,
     };
   }
   if (protocol === 'magic') {
+    const code =
+      effect === 'rainbow-wave' && typeof options?.magicEffectCode === 'number'
+        ? clamp(Math.round(options.magicEffectCode), 0, 255)
+        : baseCode;
+    const subType = effect === 'rainbow-wave' ? (options?.magicModeSubtype ?? 0x03) : 0x03;
     return {
-      commandLabel: `Режим 0x${code.toString(16).toUpperCase()}`,
-      bytes: new Uint8Array([0x7e, 0x05, 0x03, code, 0x03, 0xff, 0xff, 0x00, 0xef]),
+      commandLabel: `Режим 0x${code.toString(16).toUpperCase().padStart(2, '0')} (тип 0x0${subType})`,
+      bytes: new Uint8Array([0x7e, 0x05, 0x03, code, subType, 0xff, 0xff, 0x00, 0xef]),
       encrypted: false,
     };
   }
   if (protocol === 'ideal-t1') {
-    const payload = [0x06, ...asciiBytes('EFF'), 0x00, code, spd];
-    return makeIdealBlock(payload).build(`EFF #${code} (${spd}%)`);
+    const payload = [0x06, ...asciiBytes('EFF'), 0x00, baseCode, spd];
+    return makeIdealBlock(payload).build(`EFF #${baseCode} (${spd}%)`);
   }
   if (protocol === 'ideal-t2') {
-    const safeCode = clamp(code, 1, 6);
+    if (effect === 'rainbow-wave') {
+      const slot = options?.idealRainbowMultCode ?? baseCode;
+      const dir = options?.rainbowDirection ?? 'ltr';
+      return encodeIdealMultEffect(slot, spd, dir);
+    }
+    const safeCode = clamp(baseCode, 0, 9);
     const payload = [0x07, ...asciiBytes('MULT'), safeCode, 0x01, spd];
     return makeIdealBlock(payload).build(`MULT #${safeCode} (${spd}%)`);
   }
   // Triones uses inverted speed byte (0x01 fastest .. 0x1F slowest)
   const trionesSpd = clamp(Math.round(31 - (spd / 100) * 30), 1, 31);
   return {
-    commandLabel: `Режим 0x${code.toString(16).toUpperCase()} (${spd}%)`,
-    bytes: new Uint8Array([0xbb, code, trionesSpd, 0x44]),
+    commandLabel: `Режим 0x${baseCode.toString(16).toUpperCase()} (${spd}%)`,
+    bytes: new Uint8Array([0xbb, baseCode, trionesSpd, 0x44]),
     encrypted: false,
   };
 }
 
-export function encodeSpeed(protocol: ProtocolId, speed: number, effect: EffectId): EncodedPacket {
+export function encodeSpeed(
+  protocol: ProtocolId,
+  speed: number,
+  effect: EffectId,
+  options?: EffectEncodeOptions,
+): EncodedPacket {
   const spd = clamp(Math.round(speed), 1, 100);
 
   if (protocol === 'lotus') {
@@ -543,7 +650,12 @@ export function encodeSpeed(protocol: ProtocolId, speed: number, effect: EffectI
     return makeIdealBlock(payload).build(`SPEED ${spd}%`);
   }
   if (protocol === 'ideal-t2') {
-    const code = clamp(PROTOCOL_SPECS[protocol].effectCodes[effect] ?? 1, 1, 6);
+    if (effect === 'rainbow-wave') {
+      const slot = options?.idealRainbowMultCode ?? PROTOCOL_SPECS[protocol].effectCodes[effect] ?? 9;
+      const dir = options?.rainbowDirection ?? 'ltr';
+      return encodeIdealMultEffect(slot, spd, dir);
+    }
+    const code = clamp(PROTOCOL_SPECS[protocol].effectCodes[effect] ?? 9, 0, 9);
     const payload = [0x07, ...asciiBytes('MULT'), code, 0x01, spd];
     return makeIdealBlock(payload).build(`MULT #${code} (${spd}%)`);
   }

@@ -128,8 +128,8 @@ export function ScenesView({
         {scenes.map((scene) => {
           const effectLabel = EFFECT_LIST.find((e) => e.id === scene.effect)?.shortLabel ?? 'Статика';
           const barBg =
-            scene.effect === 'rainbow' || scene.effect === 'spectrum-flow'
-              ? 'linear-gradient(90deg, #FF3B5C, #FF9F1C, #2DD881, #22B8CF, #5C6BFF, #E03CC4)'
+            scene.effect === 'rainbow' || scene.effect === 'rainbow-wave' || scene.effect === 'spectrum-flow'
+              ? 'linear-gradient(90deg, #FF3B5C, #FF9F1C, #FFE600, #2DD881, #22B8CF, #5C6BFF, #E03CC4)'
               : scene.effect === 'fade'
                 ? `linear-gradient(90deg, ${rgbCss(scene.color)}, rgba(34,211,238,0.9), ${rgbCss(scene.color)})`
                 : rgbCss(scene.color);
@@ -159,7 +159,14 @@ export function ScenesView({
                 <div className="flex items-center gap-2 text-xs text-slate-500">
                   <span className="tabular-nums">Яркость {scene.brightness}%</span>
                   <span aria-hidden="true">·</span>
-                  <span>{effectLabel}</span>
+                  <span>
+                    {effectLabel}
+                    {scene.effect === 'rainbow-wave'
+                      ? scene.rainbowDirection === 'rtl'
+                        ? ' ←'
+                        : ' →'
+                      : ''}
+                  </span>
                   {scene.effect !== 'static' && (
                     <>
                       <span aria-hidden="true">·</span>

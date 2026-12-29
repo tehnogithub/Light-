@@ -126,3 +126,79 @@ export function aes128EncryptBlock(input16: Uint8Array, expandedKey: Uint8Array 
 
   return state;
 }
+
+const INV_SBOX = new Uint8Array(256);
+for (let i = 0; i < 256; i++) {
+  INV_SBOX[SBOX[i]] = i;
+}
+
+function gmul(a: number, b: number): number {
+  let p = 0;
+  let x = a;
+  let y = b;
+  for (let i = 0; i < 8; i++) {
+    if (y & 1) p ^= x;
+    const hi = x & 0x80;
+    x = (x << 1) & 0xff;
+    if (hi) x ^= 0x1b;
+    y >>= 1;
+  }
+  return p;
+}
+
+export function aes128DecryptBlock(input16: Uint8Array, expandedKey: Uint8Array = IDEAL_EXPANDED_KEY): Uint8Array {
+  const state = new Uint8Array(16);
+  for (let i = 0; i < 16; i++) {
+    state[i] = (input16[i] ?? 0) ^ expandedKey[160 + i];
+  }
+
+  for (let round = 9; round >= 0; round--) {
+    // InvShiftRows
+    let t = state[13];
+    state[13] = state[9];
+    state[9] = state[5];
+    state[5] = state[1];
+    state[1] = t;
+
+    t = state[2];
+    state[2] = state[10];
+    state[10] = t;
+    t = state[6];
+    state[6] = state[14];
+    state[14] = t;
+
+    t = state[3];
+    state[3] = state[7];
+    state[7] = state[11];
+    state[11] = state[15];
+    state[15] = t;
+
+    // InvSubBytes
+    for (let i = 0; i < 16; i++) {
+      state[i] = INV_SBOX[state[i]];
+    }
+
+    // AddRoundKey
+    const offset = round * 16;
+    for (let i = 0; i < 16; i++) {
+      state[i] ^= expandedKey[offset + i];
+    }
+
+    // InvMixColumns (skip in round 0)
+    if (round > 0) {
+      for (let c = 0; c < 4; c++) {
+        const idx = c * 4;
+        const a0 = state[idx];
+        const a1 = state[idx + 1];
+        const a2 = state[idx + 2];
+        const a3 = state[idx + 3];
+        state[idx] = gmul(a0, 14) ^ gmul(a1, 11) ^ gmul(a2, 13) ^ gmul(a3, 9);
+        state[idx + 1] = gmul(a0, 9) ^ gmul(a1, 14) ^ gmul(a2, 11) ^ gmul(a3, 13);
+        state[idx + 2] = gmul(a0, 13) ^ gmul(a1, 9) ^ gmul(a2, 14) ^ gmul(a3, 11);
+        state[idx + 3] = gmul(a0, 11) ^ gmul(a1, 13) ^ gmul(a2, 9) ^ gmul(a3, 14);
+      }
+    }
+  }
+
+  return state;
+}

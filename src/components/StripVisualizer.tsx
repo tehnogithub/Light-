@@ -1,4 +1,4 @@
-import type { EffectId, LedStrip } from '../types';
+import type { EffectId, LedStrip, RainbowDirection } from '../types';
 import { rgbCss } from '../utils/color';
 
 interface StripVisualizerProps {
@@ -12,7 +12,7 @@ function getStripGradient(strip: LedStrip): string {
   if (!strip.power) {
     return 'linear-gradient(90deg, #1E2430 0%, #242B38 50%, #1E2430 100%)';
   }
-  if (effect === 'rainbow') {
+  if (effect === 'rainbow' || effect === 'rainbow-wave' || effect === 'spectrum-flow') {
     return 'linear-gradient(90deg, #FF3B5C 0%, #FF9F1C 16%, #FFE600 32%, #2DD881 48%, #22B8CF 64%, #5C6BFF 80%, #E03CC4 92%, #FF3B5C 100%)';
   }
   if (effect === 'fade') {
@@ -27,14 +27,27 @@ function getStripGradient(strip: LedStrip): string {
   return `linear-gradient(90deg, ${rgbCss(color)}, ${rgbCss(color)})`;
 }
 
-function getAnimationStyle(effect: EffectId, speed: number, power: boolean): React.CSSProperties {
+function getAnimationStyle(
+  effect: EffectId,
+  speed: number,
+  power: boolean,
+  direction: RainbowDirection = 'ltr',
+): React.CSSProperties {
   if (!power || effect === 'static') return {};
   const duration = Math.max(0.45, 5.2 - (speed / 100) * 4.5);
 
-  if (effect === 'rainbow' || effect === 'fade' || effect === 'chase' || effect === 'jump') {
+  if (
+    effect === 'rainbow' ||
+    effect === 'rainbow-wave' ||
+    effect === 'spectrum-flow' ||
+    effect === 'fade' ||
+    effect === 'chase' ||
+    effect === 'jump'
+  ) {
     return {
       backgroundSize: '200% 100%',
       animation: `led-marquee ${duration.toFixed(2)}s linear infinite`,
+      animationDirection: effect === 'rainbow-wave' && direction === 'ltr' ? 'reverse' : 'normal',
     };
   }
   if (effect === 'breathe') {
@@ -63,7 +76,10 @@ export function StripVisualizer({ strips }: StripVisualizerProps) {
     <div className="space-y-3">
       {strips.slice(0, 4).map((strip) => {
         const intensity = strip.power ? Math.max(0.15, strip.brightness / 100) : 0;
-        const glowColor = strip.effect === 'rainbow' ? 'rgba(99, 102, 241, 0.55)' : rgbCss(strip.color, 0.65);
+        const glowColor =
+          strip.effect === 'rainbow' || strip.effect === 'rainbow-wave' || strip.effect === 'spectrum-flow'
+            ? 'rgba(99, 102, 241, 0.55)'
+            : rgbCss(strip.color, 0.65);
 
         return (
           <div key={strip.id} className="space-y-1.5">
@@ -88,7 +104,7 @@ export function StripVisualizer({ strips }: StripVisualizerProps) {
                   backgroundImage: getStripGradient(strip),
                   opacity: intensity * 0.85,
                   boxShadow: strip.power ? `0 0 18px ${glowColor}` : 'none',
-                  ...getAnimationStyle(strip.effect, strip.speed, strip.power),
+                  ...getAnimationStyle(strip.effect, strip.speed, strip.power, strip.rainbowDirection),
                 }}
               />
 
@@ -99,7 +115,7 @@ export function StripVisualizer({ strips }: StripVisualizerProps) {
                 style={{
                   backgroundImage: getStripGradient(strip),
                   opacity: strip.power ? 0.25 + intensity * 0.75 : 0.45,
-                  ...getAnimationStyle(strip.effect, strip.speed, strip.power),
+                  ...getAnimationStyle(strip.effect, strip.speed, strip.power, strip.rainbowDirection),
                 }}
               />
 

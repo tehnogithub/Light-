@@ -119,7 +119,7 @@ export function DevicesHome({
             {isScanning ? 'Ищем ленты рядом...' : 'Найдите ваши LED-ленты'}
           </h1>
           <p className="text-sm sm:text-base text-slate-400 leading-relaxed max-w-md mx-auto">
-            Включите питание лент, закройте родные приложения (Lotus Lantern, Magic Lantern, ideal LED+) и нажмите кнопку поиска.
+            Включите ленту, полностью закройте родные приложения и другие вкладки с пультом (пока лента подключена к ним, она невидима для поиска), включите Bluetooth и «Устройства поблизости».
           </p>
         </div>
 
@@ -283,7 +283,7 @@ export function DevicesHome({
                     className="w-11 h-11 rounded-full shrink-0 border border-white/15 transition-all"
                     style={{
                       background: strip.power
-                        ? strip.effect === 'rainbow'
+                        ? strip.effect === 'rainbow' || strip.effect === 'rainbow-wave' || strip.effect === 'spectrum-flow'
                           ? 'conic-gradient(#FF3B5C, #FF9F1C, #2DD881, #22B8CF, #5C6BFF, #E03CC4, #FF3B5C)'
                           : rgbCss(strip.color)
                         : '#1A1F2B',

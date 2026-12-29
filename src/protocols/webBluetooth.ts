@@ -1,5 +1,6 @@
 import type { ProtocolId } from '../types';
-import { ALL_OPTIONAL_SERVICE_UUIDS, PROTOCOL_SPECS } from './encoders';
+import { aes128DecryptBlock } from './aes128';
+import { ALL_OPTIONAL_SERVICE_UUIDS, PROTOCOL_SPECS, bytesToHex } from './encoders';
 
 // Lightweight Web Bluetooth typings so TypeScript compiles cleanly without @types/web-bluetooth
 interface BleCharacteristic {
@@ -13,6 +14,9 @@ interface BleCharacteristic {
   writeValue(value: BufferSource): Promise<void>;
   writeValueWithoutResponse?: (value: BufferSource) => Promise<void>;
   writeValueWithResponse?: (value: BufferSource) => Promise<void>;
+  startNotifications?: () => Promise<BleCharacteristic>;
+  addEventListener?: (type: 'characteristicvaluechanged', listener: (ev: Event) => void) => void;
+  removeEventListener?: (type: 'characteristicvaluechanged', listener: (ev: Event) => void) => void;
 }
 
 interface BleService {
@@ -33,6 +37,7 @@ interface BleDevice {
   name?: string;
   gatt?: BleGattServer;
   addEventListener(type: 'gattserverdisconnected', listener: () => void): void;
+  removeEventListener?: (type: 'gattserverdisconnected', listener: () => void) => void;
 }
 
 interface NavigatorWithBluetooth extends Navigator {
@@ -49,10 +54,14 @@ interface NavigatorWithBluetooth extends Navigator {
 interface ActiveConnection {
   device: BleDevice;
   characteristic: BleCharacteristic;
+  dataCharacteristic?: BleCharacteristic;
+  notifyCharacteristic?: BleCharacteristic;
+  notifyStarted?: boolean;
   serviceUuid: string;
   characteristicUuid: string;
   protocol: ProtocolId;
   writeChain: Promise<void>;
+  disconnectListener: () => void;
 }
 
 const activeConnections = new Map<string, ActiveConnection>();
@@ -174,6 +183,8 @@ async function setupGattConnection(
   let matchedServiceUuid = '';
   let fallbackChar: BleCharacteristic | null = null;
   let fallbackServiceUuid = '';
+  let dataChar: BleCharacteristic | undefined;
+  let notifyChar: BleCharacteristic | undefined;
 
   const preferredUuids =
     preferredProtocol === 'auto'
@@ -189,6 +200,14 @@ async function setupGattConnection(
     try {
       const chars = await service.getCharacteristics();
       for (const ch of chars) {
+        const lowerUuid = ch.uuid.toLowerCase();
+        if (lowerUuid === 'd44bc439-abfd-45a2-b575-92541612960a') {
+          dataChar = ch;
+        }
+        if (lowerUuid === 'd44bc439-abfd-45a2-b575-925416129601' && ch.properties.notify) {
+          notifyChar = ch;
+        }
+
         const writable = ch.properties.write || ch.properties.writeWithoutResponse;
         if (!writable) continue;
 
@@ -197,13 +216,11 @@ async function setupGattConnection(
           fallbackServiceUuid = service.uuid;
         }
 
-        if (preferredUuids.some((u) => ch.uuid.toLowerCase() === u.toLowerCase())) {
+        if (preferredUuids.some((u) => lowerUuid === u.toLowerCase())) {
           matchedChar = ch;
           matchedServiceUuid = service.uuid;
-          break;
         }
       }
-      if (matchedChar) break;
     } catch {
       // Skip restricted service
     }
@@ -226,20 +243,36 @@ async function setupGattConnection(
       : preferredProtocol;
 
   const connId = connIdOverride ?? `ble-${device.id}`;
+  const prevConn = activeConnections.get(connId);
+  if (prevConn?.device.removeEventListener) {
+    try {
+      prevConn.device.removeEventListener('gattserverdisconnected', prevConn.disconnectListener);
+    } catch {
+      // ignore cleanup error
+    }
+  }
+
   const connection: ActiveConnection = {
     device,
     characteristic: finalChar,
+    dataCharacteristic: dataChar,
+    notifyCharacteristic: notifyChar,
+    notifyStarted: false,
     serviceUuid: finalServiceUuid,
     characteristicUuid: finalChar.uuid,
     protocol: resolvedProtocol,
     writeChain: Promise.resolve(),
+    disconnectListener: () => {},
   };
 
-  device.addEventListener('gattserverdisconnected', () => {
-    activeConnections.delete(connId);
-    onDisconnected(connId);
-  });
+  connection.disconnectListener = () => {
+    if (activeConnections.get(connId) === connection) {
+      activeConnections.delete(connId);
+      onDisconnected(connId);
+    }
+  };
 
+  device.addEventListener('gattserverdisconnected', connection.disconnectListener);
   activeConnections.set(connId, connection);
 
   return {
@@ -269,7 +302,13 @@ export async function connectBleStrip(
       const remembered = await nav.bluetooth.getDevices();
       const found = remembered.find((d) => d.id === knownBleDeviceId);
       if (found) {
-        return await setupGattConnection(found, preferredProtocol, existingConnId, onDisconnected);
+        const timeoutPromise = new Promise<never>((_, reject) => {
+          window.setTimeout(() => reject(new Error('timeout')), 5000);
+        });
+        return await Promise.race([
+          setupGattConnection(found, preferredProtocol, existingConnId, onDisconnected),
+          timeoutPromise,
+        ]);
       }
     } catch {
       // Fall through to interactive picker
@@ -367,6 +406,159 @@ export async function writeBytesToStrip(id: string, bytes: Uint8Array, protocolH
 
   await conn.writeChain;
   return true;
+}
+
+export interface MultPaletteResult {
+  ok: boolean;
+  usedDataChar: boolean;
+  hasNotifyChar: boolean;
+  gotAck: boolean;
+  replyText?: string;
+  replyHex?: string;
+  errorMessage?: string;
+}
+
+/**
+ * Sends documented TYPE2 "10 MULT" header on ...9600, optionally awaits notification on ...9601
+ * (decrypting 16-byte AES-128-ECB replies like "MULTOK"), then streams the RGB rainbow palette
+ * (<=20 bytes) to ...960a if the controller exposes it.
+ */
+export async function sendIdealRainbowPalette(
+  id: string,
+  headerBytes: Uint8Array,
+  rgbBytes: Uint8Array,
+  waitMs = 550,
+): Promise<MultPaletteResult> {
+  const conn = activeConnections.get(id);
+  if (!conn || !conn.device.gatt?.connected) {
+    return {
+      ok: false,
+      usedDataChar: false,
+      hasNotifyChar: false,
+      gotAck: false,
+      errorMessage: 'Лента не подключена.',
+    };
+  }
+
+  let gotAck = false;
+  let usedDataChar = false;
+  let hasNotifyChar = Boolean(conn.notifyCharacteristic);
+  let replyText: string | undefined;
+  let replyHex: string | undefined;
+
+  conn.writeChain = conn.writeChain.catch(() => {}).then(async () => {
+    const ch = conn.characteristic;
+    const notifyCh = conn.notifyCharacteristic;
+    const dataCh = conn.dataCharacteristic;
+
+    let ackResolve: (() => void) | null = null;
+    let ackListener: ((ev: Event) => void) | null = null;
+
+    if (notifyCh && notifyCh.startNotifications && notifyCh.addEventListener) {
+      hasNotifyChar = true;
+      if (!conn.notifyStarted) {
+        try {
+          await notifyCh.startNotifications();
+          conn.notifyStarted = true;
+        } catch {
+          // ignore if notifications unavailable
+        }
+      }
+      if (conn.notifyStarted) {
+        ackListener = (ev: Event) => {
+          gotAck = true;
+          try {
+            const target = ev.target as { value?: DataView } | null;
+            if (target?.value) {
+              const raw = new Uint8Array(
+                target.value.buffer,
+                target.value.byteOffset,
+                target.value.byteLength,
+              );
+              const decoded = raw.length === 16 ? aes128DecryptBlock(raw) : raw;
+              replyHex = bytesToHex(decoded);
+              const text = Array.from(decoded)
+                .filter((b) => b >= 32 && b <= 126)
+                .map((b) => String.fromCharCode(b))
+                .join('')
+                .trim();
+              if (text) replyText = text;
+            }
+          } catch {
+            // ignore decode errors
+          }
+          ackResolve?.();
+        };
+        notifyCh.addEventListener('characteristicvaluechanged', ackListener);
+      }
+    }
+
+    const headerBuf = headerBytes.slice().buffer as ArrayBuffer;
+    try {
+      if (ch.properties.write && ch.writeValueWithResponse) {
+        try {
+          await ch.writeValueWithResponse(headerBuf);
+        } catch {
+          if (ch.writeValueWithoutResponse) await ch.writeValueWithoutResponse(headerBuf);
+          else await ch.writeValue(headerBuf);
+        }
+      } else if (ch.writeValueWithoutResponse) {
+        await ch.writeValueWithoutResponse(headerBuf);
+      } else {
+        await ch.writeValue(headerBuf);
+      }
+
+      if (ackListener) {
+        await new Promise<void>((resolve) => {
+          const t = window.setTimeout(resolve, waitMs);
+          ackResolve = () => {
+            window.clearTimeout(t);
+            resolve();
+          };
+        });
+      }
+
+      if (dataCh) {
+        usedDataChar = true;
+        const rgbBuf = rgbBytes.slice().buffer as ArrayBuffer;
+        if (dataCh.properties.writeWithoutResponse && dataCh.writeValueWithoutResponse) {
+          try {
+            await dataCh.writeValueWithoutResponse(rgbBuf);
+          } catch {
+            if (dataCh.writeValueWithResponse) await dataCh.writeValueWithResponse(rgbBuf);
+            else await dataCh.writeValue(rgbBuf);
+          }
+        } else if (dataCh.writeValueWithResponse) {
+          await dataCh.writeValueWithResponse(rgbBuf);
+        } else {
+          await dataCh.writeValue(rgbBuf);
+        }
+      }
+    } finally {
+      if (notifyCh && ackListener && notifyCh.removeEventListener) {
+        try {
+          notifyCh.removeEventListener('characteristicvaluechanged', ackListener);
+        } catch {
+          // ignore cleanup error
+        }
+      }
+    }
+  });
+
+  try {
+    await conn.writeChain;
+    return { ok: true, usedDataChar, hasNotifyChar, gotAck, replyText, replyHex };
+  } catch (err) {
+    return {
+      ok: false,
+      usedDataChar,
+      hasNotifyChar,
+      gotAck,
+      replyText,
+      replyHex,
+      errorMessage: formatBluetoothError(err) || 'Ошибка отправки палитры.',
+    };
+  }
 }
 
 export function disconnectBleStrip(id: string): void {
