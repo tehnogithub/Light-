@@ -21,6 +21,7 @@ import {
 } from '../protocols/webBluetooth';
 import { rgbCss } from '../utils/color';
 import { localizeDefaultText, useLanguage } from '../i18n';
+import { IosBluefyBanner } from './IosBluefyBanner';
 
 interface DevicesHomeProps {
   strips: LedStrip[];
@@ -29,8 +30,10 @@ interface DevicesHomeProps {
   reconnectingId: string | null;
   autoOpenLast: boolean;
   hapticsEnabled: boolean;
+  keepAliveActive: boolean;
   onToggleAutoOpenLast: (enabled: boolean) => void;
   onToggleHapticsEnabled: (enabled: boolean) => void;
+  onToggleKeepAliveActive: (enabled: boolean) => void;
   onScan: () => Promise<void>;
   onOpenStrip: (id: string) => void;
   onOpenGroup: () => void;
@@ -52,8 +55,10 @@ export function DevicesHome({
   reconnectingId,
   autoOpenLast,
   hapticsEnabled,
+  keepAliveActive,
   onToggleAutoOpenLast,
   onToggleHapticsEnabled,
+  onToggleKeepAliveActive,
   onScan,
   onOpenStrip,
   onOpenGroup,
@@ -169,6 +174,8 @@ export function DevicesHome({
           </button>
         </div>
 
+        <IosBluefyBanner />
+
         {(scanError || !bleSupported) && (
           <div className="w-full rounded-2xl border border-amber-400/25 bg-amber-500/10 p-4 text-left space-y-3">
             <div className="flex items-start gap-3 text-sm text-amber-100">
@@ -271,6 +278,8 @@ export function DevicesHome({
           </button>
         </div>
       </div>
+
+      <IosBluefyBanner />
 
       {scanError && (
         <div className="rounded-xl border border-amber-400/25 bg-amber-500/10 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm text-amber-100">
@@ -590,6 +599,21 @@ export function DevicesHome({
               className="rounded border-white/25 bg-[#0B0D12] accent-slate-100 w-3.5 h-3.5"
             />
             <span>{t('Вибрация при нажатиях', 'Haptic feedback')}</span>
+          </label>
+
+          <label className="inline-flex items-center gap-2 select-none cursor-pointer hover:text-slate-300 transition-colors">
+            <input
+              type="checkbox"
+              checked={keepAliveActive}
+              onChange={(e) => onToggleKeepAliveActive(e.target.checked)}
+              className="rounded border-white/25 bg-[#0B0D12] accent-slate-100 w-3.5 h-3.5"
+            />
+            <span>
+              {t(
+                'Не отключать Bluetooth во время таймера, рассвета и перелива',
+                'Keep Bluetooth alive during active timer, sunrise & flows',
+              )}
+            </span>
           </label>
         </div>
 

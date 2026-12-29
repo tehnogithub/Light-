@@ -1,6 +1,13 @@
 import { useState } from 'react';
-import { Pencil, Pin, Play, Plus, Trash2 } from 'lucide-react';
-import type { EffectId, LedScene, ProtocolId, RGB, RainbowDirection } from '../types';
+import { ListMusic, Pencil, Pin, Play, Plus, QrCode, Shuffle, Square, Trash2 } from 'lucide-react';
+import type {
+  EffectId,
+  LedScene,
+  ProtocolId,
+  RGB,
+  RainbowDirection,
+  ScenePlaylistState,
+} from '../types';
 import { rgbCss } from '../utils/color';
 import { formatHexByte } from '../utils/storage';
 import { EFFECT_LABELS, PRESET_SCENE_TEXT, useLanguage } from '../i18n';
@@ -8,6 +15,9 @@ import { EFFECT_LABELS, PRESET_SCENE_TEXT, useLanguage } from '../i18n';
 interface ScenesViewProps {
   scenes: LedScene[];
   pinnedSceneIds: string[];
+  playlistSceneIds: string[];
+  playlist: ScenePlaylistState | null;
+  playlistRemainingSec: number;
   selectedCount: number;
   currentColor: RGB;
   currentBrightness: number;
@@ -22,12 +32,19 @@ interface ScenesViewProps {
   onSaveScene: (name: string, description: string) => void;
   onUpdateScene: (id: string, name: string, description: string, overwriteLight: boolean) => void;
   onTogglePinScene: (id: string) => void;
+  onTogglePlaylistScene: (id: string) => void;
+  onStartPlaylist: (intervalSec: number, shuffle: boolean) => void;
+  onStopPlaylist: () => void;
+  onOpenQrSync: () => void;
   onDeleteScene: (id: string) => void;
 }
 
 export function ScenesView({
   scenes,
   pinnedSceneIds,
+  playlistSceneIds,
+  playlist,
+  playlistRemainingSec,
   selectedCount,
   currentColor,
   currentBrightness,
@@ -42,12 +59,18 @@ export function ScenesView({
   onSaveScene,
   onUpdateScene,
   onTogglePinScene,
+  onTogglePlaylistScene,
+  onStartPlaylist,
+  onStopPlaylist,
+  onOpenQrSync,
   onDeleteScene,
 }: ScenesViewProps) {
   const { lang, t } = useLanguage();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [showCreator, setShowCreator] = useState(false);
+  const [intervalSec, setIntervalSec] = useState(30);
+  const [shuffle, setShuffle] = useState(false);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
@@ -116,15 +139,113 @@ export function ScenesView({
             )}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowCreator((v) => !v)}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold border border-white/[0.12] bg-[#161A24] text-slate-100 hover:bg-[#1E2331] transition-colors whitespace-nowrap shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          <span>{t('Сохранить текущий свет', 'Save current light')}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenQrSync}
+            className="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium border border-white/[0.12] bg-[#12151D] text-slate-200 hover:bg-[#191E2A] hover:text-white transition-colors whitespace-nowrap"
+          >
+            <QrCode className="w-4 h-4 text-sky-400" />
+            <span>{t('QR-перенос', 'QR transfer')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowCreator((v) => !v)}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold border border-white/[0.12] bg-[#161A24] text-slate-100 hover:bg-[#1E2331] transition-colors whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{t('Сохранить текущий свет', 'Save current light')}</span>
+          </button>
+        </div>
       </div>
+
+      {/* Scene Playlist Auto-Cycle Bar */}
+      <section className="rounded-2xl border border-white/[0.08] bg-[#12151D] p-5 space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
+            <ListMusic className="w-4 h-4 text-sky-400" />
+            <span>
+              {t('Плейлист сцен (автосмена)', 'Scene playlist (auto-cycle)')}
+            </span>
+            <span className="text-xs font-mono text-slate-500 tabular-nums">
+              {playlistSceneIds.length}
+            </span>
+          </div>
+
+          {playlist?.active ? (
+            <div className="flex items-center gap-3">
+              <span className="text-xs text-sky-200 font-mono tabular-nums">
+                {t(`Следующая через ${playlistRemainingSec}с`, `Next in ${playlistRemainingSec}s`)}
+              </span>
+              <button
+                type="button"
+                onClick={onStopPlaylist}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-500/20 text-rose-200 hover:bg-rose-500/30 transition-colors"
+              >
+                <Square className="w-3 h-3" />
+                <span>{t('Стоп', 'Stop')}</span>
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1">
+                {([
+                  [15, t('15с', '15s')],
+                  [30, t('30с', '30s')],
+                  [60, t('1 мин', '1m')],
+                  [120, t('2 мин', '2m')],
+                  [300, t('5 мин', '5m')],
+                ] as const).map(([sec, label]) => (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => setIntervalSec(sec)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors tabular-nums ${
+                      intervalSec === sec
+                        ? 'bg-slate-100 border-slate-100 text-[#0B0D12]'
+                        : 'bg-[#0B0D12] border-white/[0.08] text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShuffle((v) => !v)}
+                aria-pressed={shuffle}
+                title={t('Случайный порядок', 'Shuffle order')}
+                className={`p-1.5 rounded-lg border transition-colors ${
+                  shuffle
+                    ? 'bg-sky-500/20 border-sky-400/40 text-sky-200'
+                    : 'bg-[#0B0D12] border-white/[0.08] text-slate-500 hover:text-slate-200'
+                }`}
+              >
+                <Shuffle className="w-3.5 h-3.5" />
+              </button>
+
+              <button
+                type="button"
+                disabled={playlistSceneIds.length < 2 || selectedCount === 0}
+                onClick={() => onStartPlaylist(intervalSec, shuffle)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-[#0B0D12] hover:bg-white disabled:opacity-40 transition-colors whitespace-nowrap"
+              >
+                <Play className="w-3 h-3" />
+                <span>{t('Запустить', 'Start')}</span>
+              </button>
+            </div>
+          )}
+        </div>
+        {!playlist?.active && playlistSceneIds.length < 2 && (
+          <p className="text-xs text-slate-500">
+            {t(
+              'Отметьте минимум 2 сцены значком списка на карточках ниже, чтобы запустить автосмену.',
+              'Toggle at least 2 scenes using the playlist icon on the cards below to start cycling.',
+            )}
+          </p>
+        )}
+      </section>
 
       {showCreator && (
         <form
@@ -255,6 +376,27 @@ export function ScenesView({
                       boxShadow: `0 0 24px ${rgbCss(scene.color, 0.25)}`,
                     }}
                   />
+                  <button
+                    type="button"
+                    onClick={() => onTogglePlaylistScene(scene.id)}
+                    aria-label={
+                      playlistSceneIds.includes(scene.id)
+                        ? t('Убрать из плейлиста', 'Remove from playlist')
+                        : t('Добавить в плейлист', 'Add to playlist')
+                    }
+                    title={
+                      playlistSceneIds.includes(scene.id)
+                        ? t('В плейлисте', 'In playlist')
+                        : t('Добавить в плейлист', 'Add to playlist')
+                    }
+                    className={`p-1.5 rounded-lg transition-colors shrink-0 ${
+                      playlistSceneIds.includes(scene.id)
+                        ? 'text-emerald-300 bg-emerald-500/15 hover:bg-emerald-500/25'
+                        : 'text-slate-600 hover:text-slate-200 hover:bg-white/[0.06]'
+                    }`}
+                  >
+                    <ListMusic className="w-3.5 h-3.5" />
+                  </button>
                   <button
                     type="button"
                     onClick={() => onTogglePinScene(scene.id)}

@@ -1,8 +1,15 @@
 import { useEffect, useState } from 'react';
 import { ChevronDown, ChevronUp, Link2, Link2Off, Trash2, X } from 'lucide-react';
-import type { IdealBrightnessMode, LedStrip, ProtocolId, RGB, RgbOrder } from '../types';
+import type {
+  IdealBrightnessMode,
+  LedStrip,
+  ProtocolId,
+  RGB,
+  RgbOrder,
+  WhiteBalance,
+} from '../types';
 import { ALL_PROTOCOL_IDS, IDEAL_MULT_EFFECTS, PROTOCOL_SPECS } from '../protocols/encoders';
-import { RGB_ORDERS } from '../utils/color';
+import { DEFAULT_WHITE_BALANCE, RGB_ORDERS, sanitizeWhiteBalance } from '../utils/color';
 import { IDEAL_MULT_LABELS, useLanguage } from '../i18n';
 
 export type IdealTestVariant =
@@ -33,6 +40,7 @@ interface DeviceSettingsModalProps {
   onUpdateRoom: (id: string, room: string) => void;
   onUpdateProtocol: (id: string, protocol: ProtocolId) => void;
   onUpdateRgbOrder: (id: string, rgbOrder: RgbOrder) => void;
+  onUpdateWhiteBalance: (id: string, wb: WhiteBalance) => void;
   onTestChannelColor: (strip: LedStrip, color: RGB, label: string) => Promise<void>;
   onUpdateIdealBrightnessMode: (id: string, mode: IdealBrightnessMode) => void;
   onUpdateAutoRestore: (id: string, enabled: boolean) => void;
@@ -56,6 +64,7 @@ export function DeviceSettingsModal({
   onUpdateRoom,
   onUpdateProtocol,
   onUpdateRgbOrder,
+  onUpdateWhiteBalance,
   onTestChannelColor,
   onUpdateIdealBrightnessMode,
   onUpdateAutoRestore,
@@ -66,6 +75,7 @@ export function DeviceSettingsModal({
 }: DeviceSettingsModalProps) {
   const { lang, t } = useLanguage();
   const [showIdealDiag, setShowIdealDiag] = useState(false);
+  const [showWhiteBalance, setShowWhiteBalance] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
@@ -195,6 +205,101 @@ export function DeviceSettingsModal({
               })}
             </div>
           </div>
+
+          {/* White Balance Calibration */}
+          {(() => {
+            const wb = sanitizeWhiteBalance(strip.whiteBalance);
+            const isCustomWb = wb.r !== 1 || wb.g !== 1 || wb.b !== 1;
+            const channels: ReadonlyArray<{ key: 'r' | 'g' | 'b'; label: string; color: string }> = [
+              { key: 'r', label: t('Красный (R)', 'Red (R)'), color: '#FB7185' },
+              { key: 'g', label: t('Зелёный (G)', 'Green (G)'), color: '#34D399' },
+              { key: 'b', label: t('Синий (B)', 'Blue (B)'), color: '#60A5FA' },
+            ];
+            return (
+              <div className="rounded-xl border border-white/[0.08] bg-[#0E1118] overflow-hidden">
+                <button
+                  type="button"
+                  aria-expanded={showWhiteBalance}
+                  onClick={() => setShowWhiteBalance((v) => !v)}
+                  className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-medium text-slate-300 hover:text-white hover:bg-white/[0.03] transition-colors"
+                >
+                  <span>
+                    {t('Калибровка баланса белого', 'White balance calibration')}
+                    {isCustomWb && (
+                      <span className="ml-2 font-mono text-[10px] text-sky-300">
+                        {Math.round(wb.r * 100)}/{Math.round(wb.g * 100)}/{Math.round(wb.b * 100)}%
+                      </span>
+                    )}
+                  </span>
+                  {showWhiteBalance ? (
+                    <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+                  )}
+                </button>
+                {showWhiteBalance && (
+                  <div className="px-3.5 pb-3.5 pt-2 space-y-3 border-t border-white/[0.06]">
+                    <p className="text-[11px] leading-relaxed text-slate-500">
+                      {t(
+                        'Если белый цвет отдаёт синим или зелёным — приглушите лишний канал отдельно для этой ленты.',
+                        'If white looks too blue or green, tone down the dominant channel for this strip.',
+                      )}
+                    </p>
+                    <div className="space-y-2.5">
+                      {channels.map((ch) => {
+                        const pct = Math.round(wb[ch.key] * 100);
+                        return (
+                          <div key={ch.key} className="space-y-1">
+                            <div className="flex items-center justify-between text-[11px]">
+                              <span className="text-slate-300">{ch.label}</span>
+                              <span className="font-mono text-slate-400 tabular-nums">{pct}%</span>
+                            </div>
+                            <input
+                              type="range"
+                              min={40}
+                              max={100}
+                              value={pct}
+                              onChange={(e) => {
+                                const next = { ...wb, [ch.key]: Number(e.target.value) / 100 };
+                                onUpdateWhiteBalance(strip.id, next);
+                              }}
+                              className="studio-slider w-full"
+                              style={{
+                                background: `linear-gradient(90deg, #1E2430 0%, ${ch.color} ${pct}%, #1E2430 ${pct}%)`,
+                              }}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void onTestChannelColor(
+                            strip,
+                            { r: 255, g: 255, b: 255 },
+                            t('Белый (калибровка)', 'White (calibrated)'),
+                          )
+                        }
+                        className="px-3 py-1.5 rounded-lg text-[11px] font-medium bg-white/[0.08] text-slate-100 hover:bg-white/[0.14] transition-colors"
+                      >
+                        {t('Проверить белый', 'Test white')}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!isCustomWb}
+                        onClick={() => onUpdateWhiteBalance(strip.id, { ...DEFAULT_WHITE_BALANCE })}
+                        className="px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-slate-400 hover:text-slate-100 disabled:opacity-40 transition-colors"
+                      >
+                        {t('Сбросить (100%)', 'Reset (100%)')}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {strip.protocol === 'ideal-t2' && (
             <label className="block space-y-1.5">

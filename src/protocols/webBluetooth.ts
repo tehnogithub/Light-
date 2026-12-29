@@ -62,6 +62,7 @@ interface ActiveConnection {
   characteristicUuid: string;
   protocol: ProtocolId;
   writeChain: Promise<void>;
+  pendingCoalesced?: Map<string, { bytes: Uint8Array; protocolHint?: ProtocolId; waiters: Array<() => void> }>;
   disconnectListener: () => void;
 }
 
@@ -362,36 +363,39 @@ export async function connectBleStrip(
   return await setupGattConnection(device, preferredProtocol, existingConnId, onDisconnected);
 }
 
-export async function writeBytesToStrip(id: string, bytes: Uint8Array, protocolHint?: ProtocolId): Promise<boolean> {
-  const conn = activeConnections.get(id);
-  if (!conn || !conn.device.gatt?.connected) {
-    return false;
-  }
+function isTransientGattError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return /gatt|in progress|busy|networkerror|temporar|failed to execute 'writevalue/i.test(msg);
+}
 
-  const spec = PROTOCOL_SPECS[protocolHint ?? conn.protocol];
+async function performSingleGattWrite(
+  conn: ActiveConnection,
+  bytes: Uint8Array,
+  protocolHint?: ProtocolId,
+): Promise<void> {
+  const resolvedProtocol = protocolHint ?? conn.protocol;
+  const spec = PROTOCOL_SPECS[resolvedProtocol];
   const ch = conn.characteristic;
+  const buffer = bytes.slice().buffer as ArrayBuffer;
+  const isIdeal = resolvedProtocol.startsWith('ideal-');
 
-  // Serialize GATT writes per device to prevent "GATT operation already in progress"
-  conn.writeChain = conn.writeChain.catch(() => {}).then(async () => {
-    const buffer = bytes.slice().buffer as ArrayBuffer;
-    const isIdeal = (protocolHint ?? conn.protocol).startsWith('ideal-');
+  const tryWithoutResp = async () => {
+    if (ch.writeValueWithoutResponse) {
+      await ch.writeValueWithoutResponse(buffer);
+    } else {
+      await ch.writeValue(buffer);
+    }
+  };
 
-    const tryWithoutResp = async () => {
-      if (ch.writeValueWithoutResponse) {
-        await ch.writeValueWithoutResponse(buffer);
-      } else {
-        await ch.writeValue(buffer);
-      }
-    };
+  const tryWithResp = async () => {
+    if (ch.writeValueWithResponse) {
+      await ch.writeValueWithResponse(buffer);
+    } else {
+      await ch.writeValue(buffer);
+    }
+  };
 
-    const tryWithResp = async () => {
-      if (ch.writeValueWithResponse) {
-        await ch.writeValueWithResponse(buffer);
-      } else {
-        await ch.writeValue(buffer);
-      }
-    };
-
+  const executeOnce = async () => {
     // Some ideal LED+ firmwares advertise both flags but only accept one reliably
     if (isIdeal) {
       if (ch.properties.write) {
@@ -432,6 +436,82 @@ export async function writeBytesToStrip(id: string, bytes: Uint8Array, protocolH
     } else {
       await ch.writeValue(buffer);
     }
+  };
+
+  try {
+    await executeOnce();
+  } catch (firstErr) {
+    // 1 silent retry after a short backoff on transient GATT busy / hiccup errors
+    if (isTransientGattError(firstErr) && conn.device.gatt?.connected) {
+      await new Promise((r) => window.setTimeout(r, 45));
+      if (!conn.device.gatt?.connected) throw firstErr;
+      await executeOnce();
+      return;
+    }
+    throw firstErr;
+  }
+}
+
+export async function writeBytesToStrip(
+  id: string,
+  bytes: Uint8Array,
+  protocolHint?: ProtocolId,
+  coalesceKey?: string,
+): Promise<boolean> {
+  const conn = activeConnections.get(id);
+  if (!conn || !conn.device.gatt?.connected) {
+    return false;
+  }
+
+  // Coalesce high-frequency updates (color wheel, brightness, music) so only the newest value hits GATT
+  if (coalesceKey) {
+    if (!conn.pendingCoalesced) {
+      conn.pendingCoalesced = new Map();
+    }
+    const existing = conn.pendingCoalesced.get(coalesceKey);
+    if (existing) {
+      existing.bytes = bytes;
+      existing.protocolHint = protocolHint;
+      await new Promise<void>((resolve) => {
+        existing.waiters.push(resolve);
+      });
+      return Boolean(activeConnections.get(id)?.device.gatt?.connected);
+    }
+
+    let resolveFirst!: () => void;
+    const firstDone = new Promise<void>((resolve) => {
+      resolveFirst = resolve;
+    });
+    conn.pendingCoalesced.set(coalesceKey, {
+      bytes,
+      protocolHint,
+      waiters: [resolveFirst],
+    });
+
+    let writeError: unknown = null;
+    conn.writeChain = conn.writeChain.catch(() => {}).then(async () => {
+      const pending = conn.pendingCoalesced?.get(coalesceKey);
+      conn.pendingCoalesced?.delete(coalesceKey);
+      if (!pending) return;
+      try {
+        if (!conn.device.gatt?.connected) return;
+        await performSingleGattWrite(conn, pending.bytes, pending.protocolHint);
+      } catch (err) {
+        writeError = err;
+      } finally {
+        for (const notify of pending.waiters) notify();
+      }
+    });
+
+    await firstDone;
+    if (writeError) throw writeError;
+    return Boolean(activeConnections.get(id)?.device.gatt?.connected);
+  }
+
+  // Standard serialized GATT write for discrete commands (power, mode, clock, schedules)
+  conn.writeChain = conn.writeChain.catch(() => {}).then(async () => {
+    if (!conn.device.gatt?.connected) return;
+    await performSingleGattWrite(conn, bytes, protocolHint);
   });
 
   await conn.writeChain;

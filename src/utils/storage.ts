@@ -1,4 +1,5 @@
 import type {
+  CustomGradientPreset,
   EffectBookmark,
   EffectId,
   IdealMultMode,
@@ -10,7 +11,7 @@ import type {
   ScheduleItem,
 } from '../types';
 import { DEFAULT_SCENES } from '../protocols/encoders';
-import { RGB_ORDERS } from './color';
+import { RGB_ORDERS, sanitizeWhiteBalance } from './color';
 
 export const STORAGE_SCENES_KEY = 'svetopult_custom_scenes_v1';
 export const STORAGE_STRIPS_KEY = 'svetopult_strips_v2';
@@ -104,6 +105,7 @@ export function sanitizeStrip(
     ...s,
     effect: s.effect === 'spectrum-flow' ? 'static' : s.effect,
     rgbOrder: sanitizeRgbOrder(s.rgbOrder),
+    whiteBalance: sanitizeWhiteBalance(s.whiteBalance),
     idealMultMode: (s.idealMultMode === 'palette' ? 'palette' : 'short') as IdealMultMode,
     rainbowDirection: (s.rainbowDirection === 'rtl' ? 'rtl' : 'ltr') as RainbowDirection,
     idealRainbowMultCode: options?.migrateGrad9 && rawCode === 2 ? 9 : rawCode,
@@ -331,3 +333,129 @@ export function saveHapticsEnabled(enabled: boolean): void {
     // ignore storage quota
   }
 }
+
+export const STORAGE_GRADIENTS_KEY = 'svetopult_custom_gradients_v1';
+export const STORAGE_TRANSITION_MS_KEY = 'svetopult_transition_ms_v1';
+export const STORAGE_PLAYLIST_IDS_KEY = 'svetopult_playlist_ids_v1';
+
+export const DEFAULT_GRADIENT_PRESETS: CustomGradientPreset[] = [
+  {
+    id: 'grad-sunset',
+    name: 'Закат',
+    nameEn: 'Sunset',
+    colors: [
+      { r: 255, g: 56, b: 92 },
+      { r: 255, g: 138, b: 42 },
+      { r: 255, g: 214, b: 78 },
+      { r: 168, g: 64, b: 255 },
+    ],
+    isPreset: true,
+  },
+  {
+    id: 'grad-cyberpunk',
+    name: 'Киберпанк',
+    nameEn: 'Cyberpunk',
+    colors: [
+      { r: 255, g: 24, b: 148 },
+      { r: 112, g: 52, b: 255 },
+      { r: 0, g: 229, b: 255 },
+    ],
+    isPreset: true,
+  },
+  {
+    id: 'grad-aurora',
+    name: 'Северное сияние',
+    nameEn: 'Aurora',
+    colors: [
+      { r: 16, g: 220, b: 160 },
+      { r: 34, g: 184, b: 255 },
+      { r: 120, g: 96, b: 255 },
+    ],
+    isPreset: true,
+  },
+];
+
+export function loadInitialGradients(): CustomGradientPreset[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_GRADIENTS_KEY);
+    if (!raw) return DEFAULT_GRADIENT_PRESETS;
+    const custom = JSON.parse(raw) as CustomGradientPreset[];
+    if (!Array.isArray(custom)) return DEFAULT_GRADIENT_PRESETS;
+    return [
+      ...DEFAULT_GRADIENT_PRESETS,
+      ...custom.filter((g) => !g.isPreset && Array.isArray(g.colors) && g.colors.length >= 2),
+    ];
+  } catch {
+    return DEFAULT_GRADIENT_PRESETS;
+  }
+}
+
+export function saveCustomGradientsToStorage(list: CustomGradientPreset[]): void {
+  try {
+    localStorage.setItem(
+      STORAGE_GRADIENTS_KEY,
+      JSON.stringify(list.filter((g) => !g.isPreset)),
+    );
+  } catch {
+    // ignore storage quota
+  }
+}
+
+export function loadSmoothTransitionMs(): number {
+  try {
+    const raw = localStorage.getItem(STORAGE_TRANSITION_MS_KEY);
+    if (raw === null) return 0;
+    const val = Number(raw);
+    return Number.isFinite(val) && val >= 0 && val <= 4000 ? val : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function saveSmoothTransitionMs(ms: number): void {
+  try {
+    localStorage.setItem(STORAGE_TRANSITION_MS_KEY, String(Math.round(ms)));
+  } catch {
+    // ignore storage quota
+  }
+}
+
+export function loadPlaylistSceneIds(): string[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_PLAYLIST_IDS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as string[];
+    return Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function savePlaylistSceneIds(ids: string[]): void {
+  try {
+    localStorage.setItem(STORAGE_PLAYLIST_IDS_KEY, JSON.stringify(ids));
+  } catch {
+    // ignore storage quota
+  }
+}
+
+export const STORAGE_KEEP_ALIVE_KEY = 'svetopult_keep_alive_active_v1';
+
+export function loadKeepAliveActive(): boolean {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEEP_ALIVE_KEY);
+    if (raw === null) return true;
+    return raw === '1';
+  } catch {
+    return true;
+  }
+}
+
+export function saveKeepAliveActive(enabled: boolean): void {
+  try {
+    localStorage.setItem(STORAGE_KEEP_ALIVE_KEY, enabled ? '1' : '0');
+  } catch {
+    // ignore storage quota
+  }
+}
+

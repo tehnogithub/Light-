@@ -9,17 +9,22 @@ import {
   Copy,
   Download,
   Gauge,
+  Image as ImageIcon,
   Link2,
   Lock,
   Minimize2,
   Maximize2,
   Moon,
+  Palette,
   Pencil,
+  Play,
   Plus,
   Power,
+  QrCode,
   Search,
   Settings2,
   Sparkles,
+  Square,
   Sun,
   Trash2,
   Upload,
@@ -27,6 +32,7 @@ import {
 } from 'lucide-react';
 import type {
   AppTab,
+  CustomGradientPreset,
   EffectBookmark,
   EffectId,
   IdealMultMode,
@@ -35,6 +41,7 @@ import type {
   ProtocolSpec,
   RGB,
   RainbowDirection,
+  ScenePlaylistState,
   SleepTimerState,
 } from '../types';
 import {
@@ -45,7 +52,8 @@ import {
   PROTOCOL_SPECS,
   WHITE_PRESETS,
 } from '../protocols/encoders';
-import { rgbCss } from '../utils/color';
+import { hexToRgb, rgbCss, rgbToHex } from '../utils/color';
+import { extractPaletteFromImage } from '../utils/extractPalette';
 import { formatHexByte } from '../utils/storage';
 import {
   EFFECT_LABELS,
@@ -88,6 +96,11 @@ interface ControlViewProps {
   favoriteColors: RGB[];
   effectBookmarks: EffectBookmark[];
   pinnedScenes: LedScene[];
+  customGradients: CustomGradientPreset[];
+  activeGradientId: string | null;
+  smoothTransitionMs: number;
+  playlist: ScenePlaylistState | null;
+  playlistRemainingSec: number;
   compactMode: boolean;
   sleepTimer: SleepTimerState | null;
   remainingSeconds: number;
@@ -97,6 +110,13 @@ interface ControlViewProps {
   onOpenSettings: (stripId: string) => void;
   onToggleCompactMode: () => void;
   onApplyScene: (scene: LedScene) => void;
+  onStopPlaylist: () => void;
+  onSmoothTransitionChange: (ms: number) => void;
+  onPlayGradient: (preset: CustomGradientPreset) => void;
+  onStopGradient: () => void;
+  onSaveGradient: (name: string, colors: RGB[]) => void;
+  onDeleteGradient: (id: string) => void;
+  onOpenQrSync: () => void;
   onCopyToAllStrips: () => void;
   onMasterPower: (nextPower: boolean) => void;
   onReconnectStrip: (strip: LedStrip) => Promise<void>;
@@ -156,6 +176,11 @@ export function ControlView({
   favoriteColors,
   effectBookmarks,
   pinnedScenes,
+  customGradients,
+  activeGradientId,
+  smoothTransitionMs,
+  playlist,
+  playlistRemainingSec,
   compactMode,
   sleepTimer,
   remainingSeconds,
@@ -165,6 +190,13 @@ export function ControlView({
   onOpenSettings,
   onToggleCompactMode,
   onApplyScene,
+  onStopPlaylist,
+  onSmoothTransitionChange,
+  onPlayGradient,
+  onStopGradient,
+  onSaveGradient,
+  onDeleteGradient,
+  onOpenQrSync,
   onCopyToAllStrips,
   onMasterPower,
   onReconnectStrip,
@@ -197,12 +229,39 @@ export function ControlView({
   const { lang, t } = useLanguage();
   const presetFileInputRef = useRef<HTMLInputElement | null>(null);
   const presetsOnlyFileInputRef = useRef<HTMLInputElement | null>(null);
+  const photoPaletteInputRef = useRef<HTMLInputElement | null>(null);
   const [showFirmwareTuning, setShowFirmwareTuning] = useState(false);
   const [showBookmarkCreator, setShowBookmarkCreator] = useState(false);
   const [bookmarkName, setBookmarkName] = useState('');
   const [bookmarkQuery, setBookmarkQuery] = useState('');
   const [editingBookmarkId, setEditingBookmarkId] = useState<string | null>(null);
   const [editingBookmarkName, setEditingBookmarkName] = useState('');
+  const [showGradientCreator, setShowGradientCreator] = useState(false);
+  const [extractingPalette, setExtractingPalette] = useState(false);
+  const [newGradName, setNewGradName] = useState('');
+  const [newGradColors, setNewGradColors] = useState<RGB[]>([
+    { r: 255, g: 64, b: 120 },
+    { r: 255, g: 180, b: 50 },
+    { r: 64, g: 180, b: 255 },
+  ]);
+
+  const handlePhotoPalettePick = async (file: File) => {
+    setExtractingPalette(true);
+    try {
+      const colors = await extractPaletteFromImage(file, 4);
+      if (colors.length >= 2) {
+        setNewGradColors(colors);
+        if (!newGradName.trim()) {
+          const base = file.name.replace(/\.[^.]+$/, '').slice(0, 20).trim();
+          setNewGradName(base || t('Из фото', 'From photo'));
+        }
+      }
+    } catch {
+      // ignore invalid image files silently
+    } finally {
+      setExtractingPalette(false);
+    }
+  };
 
   const offlineSelectedBle = selectedStrips.filter(
     (s) => s.connectionType === 'ble' && !s.connected,
@@ -418,42 +477,61 @@ export function ControlView({
         </div>
       )}
 
-      {/* Pinned Scenes quick bar */}
-      {pinnedScenes.length > 0 && (
+      {/* Pinned Scenes quick bar + active playlist pill */}
+      {(pinnedScenes.length > 0 || playlist?.active) && (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[11px] font-medium text-slate-500 mr-1">
-            {t('Закреплённые:', 'Pinned:')}
-          </span>
-          {pinnedScenes.slice(0, 6).map((sc, idx) => {
-            const loc = sc.isPreset ? PRESET_SCENE_TEXT[sc.id] : undefined;
-            const label = loc ? (lang === 'en' ? loc.nameEn : loc.nameRu) : sc.name;
-            return (
+          {playlist?.active && (
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-emerald-400/30 bg-emerald-500/10 text-xs font-medium text-emerald-100 whitespace-nowrap">
+              <span className="font-mono tabular-nums">
+                {t(`Плейлист · ${playlistRemainingSec}с`, `Playlist · ${playlistRemainingSec}s`)}
+              </span>
               <button
-                key={sc.id}
                 type="button"
-                disabled={selectedStrips.length === 0}
-                onClick={() => onApplyScene(sc)}
-                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-white/[0.1] bg-[#12151D] text-xs font-medium text-slate-200 hover:border-white/[0.25] hover:text-white disabled:opacity-40 transition-colors whitespace-nowrap"
+                onClick={onStopPlaylist}
+                aria-label={t('Остановить плейлист', 'Stop playlist')}
+                className="text-emerald-200 hover:text-white"
               >
-                <span
-                  aria-hidden="true"
-                  className="w-2.5 h-2.5 rounded-full shrink-0"
-                  style={{
-                    background:
-                      sc.effect === 'rainbow-wave' || sc.effect === 'rainbow' || sc.effect === 'spectrum-flow'
-                        ? 'conic-gradient(#FF3B5C, #FF9F1C, #2DD881, #22B8CF, #5C6BFF, #E03CC4, #FF3B5C)'
-                        : rgbCss(sc.color),
-                  }}
-                />
-                <span>{label}</span>
-                {idx < 5 && (
-                  <span className="hidden lg:inline font-mono text-[10px] text-slate-600">
-                    {idx + 1}
-                  </span>
-                )}
+                <Square className="w-3 h-3" />
               </button>
-            );
-          })}
+            </div>
+          )}
+          {pinnedScenes.length > 0 && (
+            <>
+              <span className="text-[11px] font-medium text-slate-500 mr-1">
+                {t('Закреплённые:', 'Pinned:')}
+              </span>
+              {pinnedScenes.slice(0, 6).map((sc, idx) => {
+                const loc = sc.isPreset ? PRESET_SCENE_TEXT[sc.id] : undefined;
+                const label = loc ? (lang === 'en' ? loc.nameEn : loc.nameRu) : sc.name;
+                return (
+                  <button
+                    key={sc.id}
+                    type="button"
+                    disabled={selectedStrips.length === 0}
+                    onClick={() => onApplyScene(sc)}
+                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-white/[0.1] bg-[#12151D] text-xs font-medium text-slate-200 hover:border-white/[0.25] hover:text-white disabled:opacity-40 transition-colors whitespace-nowrap"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{
+                        background:
+                          sc.effect === 'rainbow-wave' || sc.effect === 'rainbow' || sc.effect === 'spectrum-flow'
+                            ? 'conic-gradient(#FF3B5C, #FF9F1C, #2DD881, #22B8CF, #5C6BFF, #E03CC4, #FF3B5C)'
+                            : rgbCss(sc.color),
+                      }}
+                    />
+                    <span>{label}</span>
+                    {idx < 5 && (
+                      <span className="hidden lg:inline font-mono text-[10px] text-slate-600">
+                        {idx + 1}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </>
+          )}
         </div>
       )}
 
@@ -633,6 +711,33 @@ export function ControlView({
                     </button>
                   );
                 })}
+              </div>
+            </div>
+
+            <div className="space-y-3 pt-4 border-t border-white/[0.06]">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-slate-400">{t('Плавность смены цвета', 'Color fade duration')}</span>
+                <div className="inline-flex rounded-lg border border-white/[0.1] bg-[#0B0D12] p-0.5 font-mono text-[11px]">
+                  {([
+                    [0, t('Сразу', 'Off')],
+                    [600, '0.6s'],
+                    [1500, '1.5s'],
+                    [3000, '3s'],
+                  ] as const).map(([ms, label]) => (
+                    <button
+                      key={ms}
+                      type="button"
+                      onClick={() => onSmoothTransitionChange(ms)}
+                      className={`px-2 py-1 rounded-md transition-colors ${
+                        smoothTransitionMs === ms
+                          ? 'bg-slate-100 text-[#0B0D12] font-semibold'
+                          : 'text-slate-400 hover:text-slate-100'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
 
@@ -1123,8 +1228,16 @@ export function ControlView({
                   <div className="pt-2 border-t border-white/[0.06] flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={onExportPresets}
+                      onClick={onOpenQrSync}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-sky-500/15 text-sky-100 border border-sky-400/25 hover:bg-sky-500/25 transition-colors whitespace-nowrap"
+                    >
+                      <QrCode className="w-3.5 h-3.5" />
+                      <span>{t('QR-перенос', 'QR transfer')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onExportPresets}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white/[0.08] text-slate-100 hover:bg-white/[0.14] transition-colors whitespace-nowrap"
                     >
                       <Download className="w-3.5 h-3.5" />
                       <span>{t('Пресеты JSON', 'Export presets')}</span>
@@ -1231,6 +1344,176 @@ export function ControlView({
 
           {!compactMode && (
             <>
+              {/* Custom Gradient Palette Flow */}
+              <div className="rounded-2xl border border-white/[0.08] bg-[#12151D] p-5 space-y-3.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="inline-flex items-center gap-2 text-sm font-semibold text-slate-200">
+                    <Palette className="w-4 h-4 text-sky-400" />
+                    <span>{t('Свои палитры перелива', 'Custom gradient flows')}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowGradientCreator((v) => !v)}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-300 hover:text-white transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{t('Создать', 'New')}</span>
+                  </button>
+                </div>
+
+                {showGradientCreator && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!newGradName.trim() || newGradColors.length < 2) return;
+                      onSaveGradient(newGradName.trim(), newGradColors);
+                      setNewGradName('');
+                      setShowGradientCreator(false);
+                    }}
+                    className="rounded-xl border border-white/[0.1] bg-[#0B0D12] p-3.5 space-y-3"
+                  >
+                    <input
+                      type="text"
+                      required
+                      value={newGradName}
+                      onChange={(e) => setNewGradName(e.target.value)}
+                      placeholder={t('Название (например, Неон)', 'Name (e.g. Neon)')}
+                      className="w-full rounded-lg border border-white/[0.1] bg-[#12151D] px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-600 focus:border-white/30 focus:outline-none"
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      {newGradColors.map((col, idx) => (
+                        <div key={idx} className="inline-flex items-center gap-1 rounded-lg bg-[#12151D] border border-white/[0.1] p-1">
+                          <input
+                            type="color"
+                            value={rgbToHex(col)}
+                            onChange={(e) => {
+                              const parsed = hexToRgb(e.target.value);
+                              if (!parsed) return;
+                              setNewGradColors((prev) =>
+                                prev.map((c, i) => (i === idx ? parsed : c)),
+                              );
+                            }}
+                            className="w-6 h-6 rounded cursor-pointer border-0 bg-transparent p-0"
+                            aria-label={t(`Цвет ${idx + 1}`, `Color ${idx + 1}`)}
+                          />
+                          {newGradColors.length > 2 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setNewGradColors((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              aria-label={t('Убрать цвет', 'Remove color')}
+                              className="text-slate-500 hover:text-rose-400 px-0.5"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                      {newGradColors.length < 6 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setNewGradColors((prev) => [...prev, { r: 64, g: 224, b: 196 }])
+                          }
+                          className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border border-dashed border-white/[0.2] text-slate-300 hover:text-white"
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>{t('Цвет', 'Color')}</span>
+                        </button>
+                      )}
+                      <input
+                        ref={photoPaletteInputRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) void handlePhotoPalettePick(file);
+                          e.target.value = '';
+                        }}
+                      />
+                      <button
+                        type="button"
+                        disabled={extractingPalette}
+                        onClick={() => photoPaletteInputRef.current?.click()}
+                        className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border border-sky-400/25 bg-sky-500/10 text-sky-200 hover:bg-sky-500/20 disabled:opacity-50 transition-colors"
+                      >
+                        <ImageIcon className="w-3 h-3" />
+                        <span>
+                          {extractingPalette
+                            ? t('Анализ...', 'Scanning...')
+                            : t('Из фото', 'From photo')}
+                        </span>
+                      </button>
+                    </div>
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowGradientCreator(false)}
+                        className="px-2.5 py-1 text-xs text-slate-400 hover:text-slate-200"
+                      >
+                        {t('Отмена', 'Cancel')}
+                      </button>
+                      <button
+                        type="submit"
+                        className="px-3 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-[#0B0D12] hover:bg-white"
+                      >
+                        {t('Сохранить', 'Save')}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                <div className="flex flex-wrap gap-2">
+                  {customGradients.map((preset) => {
+                    const isRunning = activeGradientId === preset.id;
+                    const gradCss = `linear-gradient(90deg, ${preset.colors.map((c) => rgbCss(c)).join(', ')})`;
+                    const displayName =
+                      lang === 'en' && preset.nameEn ? preset.nameEn : preset.name;
+                    return (
+                      <div
+                        key={preset.id}
+                        className={`inline-flex items-center rounded-xl border overflow-hidden transition-colors ${
+                          isRunning
+                            ? 'border-sky-400/60 bg-sky-500/15'
+                            : 'border-white/[0.1] bg-[#0B0D12]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          disabled={selectedStrips.length === 0 && !isRunning}
+                          onClick={() => (isRunning ? onStopGradient() : onPlayGradient(preset))}
+                          className="inline-flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-100 hover:bg-white/[0.06] disabled:opacity-40 transition-colors"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="w-8 h-2.5 rounded-full shrink-0"
+                            style={{ background: gradCss }}
+                          />
+                          <span>{displayName}</span>
+                          {isRunning ? (
+                            <Square className="w-3 h-3 text-sky-300" />
+                          ) : (
+                            <Play className="w-3 h-3 text-slate-400" />
+                          )}
+                        </button>
+                        {!preset.isPreset && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteGradient(preset.id)}
+                            aria-label={t(`Удалить палитру ${displayName}`, `Delete palette ${displayName}`)}
+                            className="px-2 py-2 text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 border-l border-white/[0.06] transition-colors"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               <MusicSyncCard
                 disabled={selectedStrips.length === 0}
                 baseColor={activeColor}

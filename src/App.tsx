@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bluetooth, BluetoothSearching, Clock, Cpu, Layers, Link2, Sparkles } from 'lucide-react';
 import type {
   AppTab,
+  CustomGradientPreset,
   EffectBookmark,
   EffectId,
   EncodedPacket,
@@ -14,9 +15,11 @@ import type {
   RGB,
   RainbowDirection,
   RgbOrder,
+  ScenePlaylistState,
   ScheduleItem,
   SleepTimerState,
   SunriseState,
+  WhiteBalance,
 } from './types';
 import {
   DEFAULT_SCENES,
@@ -44,7 +47,15 @@ import {
   sendIdealRainbowPalette,
   writeBytesToStrip,
 } from './protocols/webBluetooth';
-import { hexToRgb, hsvToRgb, rgbToHex, rgbToHsv } from './utils/color';
+import {
+  applyWhiteBalance,
+  hexToRgb,
+  hsvToRgb,
+  lerpRgb,
+  rgbToHex,
+  rgbToHsv,
+  sanitizeWhiteBalance,
+} from './utils/color';
 import {
   DEMO_STRIPS_TEMPLATE,
   formatHexByte,
@@ -53,24 +64,33 @@ import {
   loadHapticsEnabled,
   loadInitialBookmarks,
   loadInitialFavorites,
+  loadInitialGradients,
   loadInitialScenes,
   loadInitialSchedules,
   loadInitialStrips,
+  loadKeepAliveActive,
   loadLastStripId,
   loadPinnedSceneIds,
+  loadPlaylistSceneIds,
+  loadSmoothTransitionMs,
   sanitizeStrip,
   saveAutoOpenLast,
   saveBookmarksToStorage,
   saveCompactMode,
+  saveCustomGradientsToStorage,
   saveCustomScenesToStorage,
   saveFavoritesToStorage,
   saveHapticsEnabled,
+  saveKeepAliveActive,
   saveLastStripId,
   savePinnedSceneIds,
+  savePlaylistSceneIds,
   saveSchedulesToStorage,
+  saveSmoothTransitionMs,
   saveStripsToStorage,
 } from './utils/storage';
 import { triggerHaptic } from './utils/haptics';
+import { useWakeLock } from './hooks/useWakeLock';
 import {
   IDEAL_MULT_LABELS,
   MAGIC_CLASSIC_LABELS,
@@ -81,10 +101,17 @@ import {
 import { ControlView, type LiveTranslationItem } from './components/ControlView';
 import { DevicesHome } from './components/DevicesHome';
 import { DeviceSettingsModal, type IdealTestVariant } from './components/DeviceSettingsModal';
+import type { QrSyncPayload } from './components/QrSyncModal';
 import { SchedulesView } from './components/SchedulesView';
 import { ScenesView } from './components/ScenesView';
-import { ProtocolsView } from './components/ProtocolsView';
 import { PWAInstallButton } from './components/PWAInstallButton';
+
+const QrSyncModal = lazy(() =>
+  import('./components/QrSyncModal').then((m) => ({ default: m.QrSyncModal })),
+);
+const ProtocolsView = lazy(() =>
+  import('./components/ProtocolsView').then((m) => ({ default: m.ProtocolsView })),
+);
 
 function formatTime(locale: string): string {
   return new Date().toLocaleTimeString(locale, { hour12: false });
@@ -116,11 +143,19 @@ export default function App() {
   const [autoOpenLast, setAutoOpenLast] = useState<boolean>(initialSetup.autoOpen);
   const [compactMode, setCompactMode] = useState<boolean>(loadCompactMode);
   const [hapticsEnabled, setHapticsEnabled] = useState<boolean>(loadHapticsEnabled);
+  const [keepAliveActive, setKeepAliveActive] = useState<boolean>(loadKeepAliveActive);
   const [scenes, setScenes] = useState<LedScene[]>(loadInitialScenes);
   const [pinnedSceneIds, setPinnedSceneIds] = useState<string[]>(loadPinnedSceneIds);
   const [schedules, setSchedules] = useState<ScheduleItem[]>(loadInitialSchedules);
   const [favoriteColors, setFavoriteColors] = useState<RGB[]>(loadInitialFavorites);
   const [effectBookmarks, setEffectBookmarks] = useState<EffectBookmark[]>(loadInitialBookmarks);
+  const [customGradients, setCustomGradients] = useState<CustomGradientPreset[]>(loadInitialGradients);
+  const [activeGradientId, setActiveGradientId] = useState<string | null>(null);
+  const [smoothTransitionMs, setSmoothTransitionMs] = useState<number>(loadSmoothTransitionMs);
+  const [playlistSceneIds, setPlaylistSceneIds] = useState<string[]>(loadPlaylistSceneIds);
+  const [playlist, setPlaylist] = useState<ScenePlaylistState | null>(null);
+  const [playlistRemainingSec, setPlaylistRemainingSec] = useState(0);
+  const [qrSyncOpen, setQrSyncOpen] = useState(false);
   const [sleepTimer, setSleepTimer] = useState<SleepTimerState | null>(null);
   const [remainingSeconds, setRemainingSeconds] = useState(0);
   const [sunrise, setSunrise] = useState<SunriseState | null>(null);
@@ -134,6 +169,7 @@ export default function App() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const throttleTimerRef = useRef<number | null>(null);
+  const fadeTimerRef = useRef<number | null>(null);
   const restoreBrightnessTimerRef = useRef<number | null>(null);
   const restoreLightTimerRef = useRef<number | null>(null);
   const sceneSpeedTimerRef = useRef<number | null>(null);
@@ -146,6 +182,8 @@ export default function App() {
   scenesRef.current = scenes;
   const hapticsEnabledRef = useRef<boolean>(hapticsEnabled);
   hapticsEnabledRef.current = hapticsEnabled;
+  const keepAliveActiveRef = useRef<boolean>(keepAliveActive);
+  keepAliveActiveRef.current = keepAliveActive;
   const langRef = useRef(lang);
   langRef.current = lang;
 
@@ -163,6 +201,18 @@ export default function App() {
     () => strips.some((s) => s.power && s.effect === 'spectrum-flow'),
     [strips],
   );
+
+  const hasActiveBackgroundMode = Boolean(
+    sleepTimer?.active ||
+      sunrise?.active ||
+      playlist?.active ||
+      activeGradientId ||
+      hasSpectrumActive,
+  );
+  const hasActiveBackgroundModeRef = useRef<boolean>(hasActiveBackgroundMode);
+  hasActiveBackgroundModeRef.current = hasActiveBackgroundMode;
+
+  useWakeLock(hasActiveBackgroundMode);
 
   useEffect(() => {
     if (!hasSpectrumActive) {
@@ -194,6 +244,10 @@ export default function App() {
   }, [hapticsEnabled]);
 
   useEffect(() => {
+    saveKeepAliveActive(keepAliveActive);
+  }, [keepAliveActive]);
+
+  useEffect(() => {
     saveSchedulesToStorage(schedules);
   }, [schedules]);
 
@@ -204,6 +258,18 @@ export default function App() {
   useEffect(() => {
     saveBookmarksToStorage(effectBookmarks);
   }, [effectBookmarks]);
+
+  useEffect(() => {
+    saveCustomGradientsToStorage(customGradients);
+  }, [customGradients]);
+
+  useEffect(() => {
+    saveSmoothTransitionMs(smoothTransitionMs);
+  }, [smoothTransitionMs]);
+
+  useEffect(() => {
+    savePlaylistSceneIds(playlistSceneIds);
+  }, [playlistSceneIds]);
 
   const selectedStrips = useMemo(() => strips.filter((s) => s.selected), [strips]);
   const primaryStrip = selectedStrips[0] ?? strips[0] ?? null;
@@ -264,7 +330,7 @@ export default function App() {
     async (
       targets: LedStrip[],
       encoder: (strip: LedStrip) => EncodedPacket,
-      options?: { silentLog?: boolean },
+      options?: { silentLog?: boolean; coalesceKey?: string },
     ) => {
       const silent = Boolean(options?.silentLog);
       const isEn = langRef.current === 'en';
@@ -308,7 +374,12 @@ export default function App() {
           }
 
           try {
-            const ok = await writeBytesToStrip(strip.id, packet.bytes, strip.protocol);
+            const ok = await writeBytesToStrip(
+              strip.id,
+              packet.bytes,
+              strip.protocol,
+              options?.coalesceKey,
+            );
             if (!silent) {
               appendLog({
                 stripId: strip.id,
@@ -353,7 +424,7 @@ export default function App() {
     (targets: LedStrip[], encoder: (strip: LedStrip) => EncodedPacket) => {
       if (throttleTimerRef.current) window.clearTimeout(throttleTimerRef.current);
       throttleTimerRef.current = window.setTimeout(() => {
-        void dispatchToStrips(targets, encoder);
+        void dispatchToStrips(targets, encoder, { coalesceKey: 'live' });
       }, 65);
     },
     [dispatchToStrips],
@@ -363,6 +434,10 @@ export default function App() {
     if (throttleTimerRef.current) {
       window.clearTimeout(throttleTimerRef.current);
       throttleTimerRef.current = null;
+    }
+    if (fadeTimerRef.current) {
+      window.clearInterval(fadeTimerRef.current);
+      fadeTimerRef.current = null;
     }
     if (restoreBrightnessTimerRef.current) {
       window.clearTimeout(restoreBrightnessTimerRef.current);
@@ -390,7 +465,7 @@ export default function App() {
         if (!skipColor) {
           void dispatchToStrips(targets, (s) => {
             const brt = overrideBrightness ?? s.brightness;
-            const col = overrideColor ?? s.color;
+            const col = applyWhiteBalance(overrideColor ?? s.color, s.whiteBalance);
             if (!overrideColor && s.effect !== 'static') {
               return encodeEffect(s.protocol, s.effect, col, brt, s.speed, s.idealBrightnessMode, {
                 rainbowDirection: s.rainbowDirection,
@@ -704,11 +779,22 @@ export default function App() {
   const handleColorChange = (rgb: RGB) => {
     const targets = stripsRef.current.filter((s) => s.selected);
     if (targets.length === 0) return;
+    if (fadeTimerRef.current) {
+      window.clearInterval(fadeTimerRef.current);
+      fadeTimerRef.current = null;
+    }
+    setActiveGradientId(null);
     setStrips((prev) =>
       prev.map((s) => (s.selected ? { ...s, color: rgb, power: true, effect: 'static' } : s)),
     );
     scheduleDispatch(targets, (s) =>
-      encodeColor(s.protocol, rgb, s.brightness, s.idealBrightnessMode, s.rgbOrder),
+      encodeColor(
+        s.protocol,
+        applyWhiteBalance(rgb, s.whiteBalance),
+        s.brightness,
+        s.idealBrightnessMode,
+        s.rgbOrder,
+      ),
     );
     const needLightFollowup = targets.filter(
       (s) =>
@@ -835,6 +921,7 @@ export default function App() {
   const handleEffectChange = (effect: EffectId) => {
     const targets = stripsRef.current.filter((s) => s.selected);
     if (targets.length === 0) return;
+    setActiveGradientId(null);
     setStrips((prev) => prev.map((s) => (s.selected ? { ...s, effect, power: true } : s)));
     if (effect === 'rainbow-wave') {
       void dispatchRainbowWave(targets);
@@ -1173,15 +1260,44 @@ export default function App() {
     const target = stripsRef.current.find((s) => s.id === id);
     if (target && target.effect === 'static') {
       void dispatchToStrips([{ ...target, rgbOrder }], (s) =>
-        encodeColor(s.protocol, s.color, s.brightness, s.idealBrightnessMode, rgbOrder),
+        encodeColor(
+          s.protocol,
+          applyWhiteBalance(s.color, s.whiteBalance),
+          s.brightness,
+          s.idealBrightnessMode,
+          rgbOrder,
+        ),
       );
     }
     showNotice(t(`Порядок каналов: ${rgbOrder}`, `Channel order: ${rgbOrder}`));
   };
 
+  const handleUpdateWhiteBalance = (id: string, wb: WhiteBalance) => {
+    const clean = sanitizeWhiteBalance(wb);
+    setStrips((prev) => prev.map((s) => (s.id === id ? { ...s, whiteBalance: clean } : s)));
+    const target = stripsRef.current.find((s) => s.id === id);
+    if (target && target.effect === 'static' && target.power) {
+      scheduleDispatch([{ ...target, whiteBalance: clean }], (s) =>
+        encodeColor(
+          s.protocol,
+          applyWhiteBalance(s.color, clean),
+          s.brightness,
+          s.idealBrightnessMode,
+          s.rgbOrder,
+        ),
+      );
+    }
+  };
+
   const handleTestChannelColor = async (strip: LedStrip, color: RGB, label: string) => {
     await dispatchToStrips([strip], (s) =>
-      encodeColor(s.protocol, color, Math.max(40, s.brightness), s.idealBrightnessMode, s.rgbOrder),
+      encodeColor(
+        s.protocol,
+        applyWhiteBalance(color, s.whiteBalance),
+        Math.max(40, s.brightness),
+        s.idealBrightnessMode,
+        s.rgbOrder,
+      ),
     );
     showNotice(
       t(
@@ -1281,6 +1397,10 @@ export default function App() {
       if (document.hidden) {
         saveStripsToStorage(stripsRef.current);
         if (isScanningRef.current) return;
+        if (keepAliveActiveRef.current && hasActiveBackgroundModeRef.current) {
+          clearBgDisconnectTimer();
+          return;
+        }
         cancelPendingDispatches();
         spectrumHueRef.current.clear();
         spectrumLastRgbRef.current.clear();
@@ -1288,6 +1408,7 @@ export default function App() {
         bgDisconnectTimerRef.current = window.setTimeout(() => {
           bgDisconnectTimerRef.current = null;
           if (!document.hidden || isScanningRef.current) return;
+          if (keepAliveActiveRef.current && hasActiveBackgroundModeRef.current) return;
           disconnectAllBleStrips();
           setStrips((prev) => {
             const needsUpdate = prev.some((s) => s.connectionType === 'ble' && s.connected);
@@ -1452,62 +1573,136 @@ export default function App() {
       setStrips((prev) => prev.map((s) => ({ ...s, selected: true })));
     }
 
-    setStrips((prev) =>
-      prev.map((s) =>
-        targets.some((t) => t.id === s.id)
-          ? {
+    setActiveGradientId(null);
+    if (fadeTimerRef.current) {
+      window.clearInterval(fadeTimerRef.current);
+      fadeTimerRef.current = null;
+    }
+
+    const useFade =
+      scene.effect === 'static' && smoothTransitionMs > 0 && targets.some((s) => s.power);
+
+    if (useFade) {
+      const startMap = new Map(targets.map((s) => [s.id, { color: s.color, brightness: s.brightness }]));
+      const stepMs = 150;
+      const totalSteps = Math.max(2, Math.round(smoothTransitionMs / stepMs));
+      let step = 0;
+
+      setStrips((prev) =>
+        prev.map((s) =>
+          targets.some((t) => t.id === s.id)
+            ? {
+                ...s,
+                power: true,
+                effect: 'static',
+                speed: scene.speed,
+              }
+            : s,
+        ),
+      );
+
+      fadeTimerRef.current = window.setInterval(() => {
+        step += 1;
+        const k = Math.min(1, step / totalSteps);
+        setStrips((prev) =>
+          prev.map((s) => {
+            const st = startMap.get(s.id);
+            if (!st) return s;
+            return {
               ...s,
               power: true,
-              color: scene.color,
-              brightness: scene.brightness,
-              effect: scene.effect,
-              speed: scene.speed,
-              rainbowDirection: scene.rainbowDirection ?? s.rainbowDirection,
-              idealRainbowMultCode: scene.idealRainbowMultCode ?? s.idealRainbowMultCode,
-              magicModeSubtype: scene.magicModeSubtype ?? s.magicModeSubtype,
-              magicEffectCode: scene.magicEffectCode ?? s.magicEffectCode,
-            }
-          : s,
-      ),
-    );
-
-    void dispatchToStrips(targets, (s) =>
-      scene.effect === 'static'
-        ? encodeColor(s.protocol, scene.color, scene.brightness, s.idealBrightnessMode, s.rgbOrder)
-        : encodeEffect(
-            s.protocol,
-            scene.effect,
-            scene.color,
-            scene.brightness,
-            scene.speed,
-            s.idealBrightnessMode,
-            {
-              rainbowDirection: scene.rainbowDirection ?? s.rainbowDirection,
-              idealRainbowMultCode: scene.idealRainbowMultCode ?? s.idealRainbowMultCode,
-              magicModeSubtype: scene.magicModeSubtype ?? s.magicModeSubtype,
-              magicEffectCode: scene.magicEffectCode ?? s.magicEffectCode,
-              rgbOrder: s.rgbOrder,
-            },
-          ),
-    );
-
-    if (scene.effect !== 'static' && scene.effect !== 'spectrum-flow') {
-      const needSpeed = targets.filter(
-        (s) => s.protocol === 'lotus' || s.protocol === 'magic' || s.protocol === 'ideal-t1',
+              effect: 'static',
+              color: lerpRgb(st.color, scene.color, k),
+              brightness: Math.round(st.brightness + (scene.brightness - st.brightness) * k),
+            };
+          }),
+        );
+        void dispatchToStrips(
+          targets,
+          (s) => {
+            const st = startMap.get(s.id) ?? { color: s.color, brightness: s.brightness };
+            const col = lerpRgb(st.color, scene.color, k);
+            const brt = Math.round(st.brightness + (scene.brightness - st.brightness) * k);
+            return encodeColor(
+              s.protocol,
+              applyWhiteBalance(col, s.whiteBalance),
+              brt,
+              s.idealBrightnessMode,
+              s.rgbOrder,
+            );
+          },
+          { silentLog: k < 1 },
+        );
+        if (k >= 1 && fadeTimerRef.current) {
+          window.clearInterval(fadeTimerRef.current);
+          fadeTimerRef.current = null;
+          scheduleRestoreState(targets, scene.color, scene.brightness, true);
+        }
+      }, stepMs);
+    } else {
+      setStrips((prev) =>
+        prev.map((s) =>
+          targets.some((t) => t.id === s.id)
+            ? {
+                ...s,
+                power: true,
+                color: scene.color,
+                brightness: scene.brightness,
+                effect: scene.effect,
+                speed: scene.speed,
+                rainbowDirection: scene.rainbowDirection ?? s.rainbowDirection,
+                idealRainbowMultCode: scene.idealRainbowMultCode ?? s.idealRainbowMultCode,
+                magicModeSubtype: scene.magicModeSubtype ?? s.magicModeSubtype,
+                magicEffectCode: scene.magicEffectCode ?? s.magicEffectCode,
+              }
+            : s,
+        ),
       );
-      if (needSpeed.length > 0) {
-        if (sceneSpeedTimerRef.current) window.clearTimeout(sceneSpeedTimerRef.current);
-        sceneSpeedTimerRef.current = window.setTimeout(() => {
-          void dispatchToStrips(needSpeed, (s) =>
-            encodeSpeed(s.protocol, scene.speed, scene.effect, {
-              rainbowDirection: scene.rainbowDirection ?? s.rainbowDirection,
-              idealRainbowMultCode: scene.idealRainbowMultCode ?? s.idealRainbowMultCode,
-            }),
-          );
-        }, 90);
+
+      void dispatchToStrips(targets, (s) =>
+        scene.effect === 'static'
+          ? encodeColor(
+              s.protocol,
+              applyWhiteBalance(scene.color, s.whiteBalance),
+              scene.brightness,
+              s.idealBrightnessMode,
+              s.rgbOrder,
+            )
+          : encodeEffect(
+              s.protocol,
+              scene.effect,
+              applyWhiteBalance(scene.color, s.whiteBalance),
+              scene.brightness,
+              scene.speed,
+              s.idealBrightnessMode,
+              {
+                rainbowDirection: scene.rainbowDirection ?? s.rainbowDirection,
+                idealRainbowMultCode: scene.idealRainbowMultCode ?? s.idealRainbowMultCode,
+                magicModeSubtype: scene.magicModeSubtype ?? s.magicModeSubtype,
+                magicEffectCode: scene.magicEffectCode ?? s.magicEffectCode,
+                rgbOrder: s.rgbOrder,
+              },
+            ),
+      );
+
+      if (scene.effect !== 'static' && scene.effect !== 'spectrum-flow') {
+        const needSpeed = targets.filter(
+          (s) => s.protocol === 'lotus' || s.protocol === 'magic' || s.protocol === 'ideal-t1',
+        );
+        if (needSpeed.length > 0) {
+          if (sceneSpeedTimerRef.current) window.clearTimeout(sceneSpeedTimerRef.current);
+          sceneSpeedTimerRef.current = window.setTimeout(() => {
+            void dispatchToStrips(needSpeed, (s) =>
+              encodeSpeed(s.protocol, scene.speed, scene.effect, {
+                rainbowDirection: scene.rainbowDirection ?? s.rainbowDirection,
+                idealRainbowMultCode: scene.idealRainbowMultCode ?? s.idealRainbowMultCode,
+              }),
+            );
+          }, 90);
+        }
       }
+      scheduleRestoreState(targets, scene.color, scene.brightness, true);
     }
-    scheduleRestoreState(targets, scene.color, scene.brightness, true);
     const locScene = scene.isPreset ? PRESET_SCENE_TEXT[scene.id] : undefined;
     const displayName = locScene ? (lang === 'en' ? locScene.nameEn : locScene.nameRu) : scene.name;
     showNotice(
@@ -1586,7 +1781,200 @@ export default function App() {
   const handleDeleteScene = (id: string) => {
     setScenes((prev) => prev.filter((s) => s.id !== id));
     setPinnedSceneIds((prev) => prev.filter((item) => item !== id));
+    setPlaylistSceneIds((prev) => prev.filter((item) => item !== id));
   };
+
+  // --- Scene Playlist Auto-Cycle ---
+  const handleTogglePlaylistScene = (id: string) => {
+    setPlaylistSceneIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  };
+
+  const handleStartPlaylist = (intervalSec: number, shuffle: boolean) => {
+    const validIds = playlistSceneIds.filter((id) => scenesRef.current.some((s) => s.id === id));
+    if (validIds.length < 2) return;
+    const firstScene = scenesRef.current.find((s) => s.id === validIds[0]);
+    if (firstScene) {
+      handleApplyScene(firstScene);
+    }
+    setPlaylist({
+      active: true,
+      sceneIds: validIds,
+      intervalSec,
+      shuffle,
+      currentIndex: 0,
+      nextSwitchAt: Date.now() + intervalSec * 1000,
+    });
+    setPlaylistRemainingSec(intervalSec);
+    showNotice(t('Плейлист сцен запущен', 'Scene playlist started'));
+  };
+
+  const handleStopPlaylist = useCallback(() => {
+    setPlaylist(null);
+    setPlaylistRemainingSec(0);
+    showNotice(t('Плейлист остановлен', 'Playlist stopped'));
+  }, [showNotice, t]);
+
+  const applySceneQuietRef = useRef<(sc: LedScene) => void>(() => {});
+  applySceneQuietRef.current = (scene: LedScene) => {
+    const targets = stripsRef.current.filter((s) => s.selected);
+    if (targets.length === 0) return;
+    setActiveGradientId(null);
+    setStrips((prev) =>
+      prev.map((s) =>
+        targets.some((t) => t.id === s.id)
+          ? {
+              ...s,
+              power: true,
+              color: scene.color,
+              brightness: scene.brightness,
+              effect: scene.effect,
+              speed: scene.speed,
+              rainbowDirection: scene.rainbowDirection ?? s.rainbowDirection,
+              idealRainbowMultCode: scene.idealRainbowMultCode ?? s.idealRainbowMultCode,
+              magicModeSubtype: scene.magicModeSubtype ?? s.magicModeSubtype,
+              magicEffectCode: scene.magicEffectCode ?? s.magicEffectCode,
+            }
+          : s,
+      ),
+    );
+    void dispatchToStrips(targets, (s) =>
+      scene.effect === 'static'
+        ? encodeColor(
+            s.protocol,
+            applyWhiteBalance(scene.color, s.whiteBalance),
+            scene.brightness,
+            s.idealBrightnessMode,
+            s.rgbOrder,
+          )
+        : encodeEffect(
+            s.protocol,
+            scene.effect,
+            applyWhiteBalance(scene.color, s.whiteBalance),
+            scene.brightness,
+            scene.speed,
+            s.idealBrightnessMode,
+            {
+              rainbowDirection: scene.rainbowDirection ?? s.rainbowDirection,
+              idealRainbowMultCode: scene.idealRainbowMultCode ?? s.idealRainbowMultCode,
+              magicModeSubtype: scene.magicModeSubtype ?? s.magicModeSubtype,
+              magicEffectCode: scene.magicEffectCode ?? s.magicEffectCode,
+              rgbOrder: s.rgbOrder,
+            },
+          ),
+    );
+    scheduleRestoreState(targets, scene.color, scene.brightness, true);
+  };
+
+  useEffect(() => {
+    if (!playlist?.active) return;
+    const id = window.setInterval(() => {
+      const rem = Math.max(0, Math.ceil((playlist.nextSwitchAt - Date.now()) / 1000));
+      setPlaylistRemainingSec(rem);
+      if (rem > 0 || document.hidden) return;
+
+      const available = playlist.sceneIds
+        .map((sid) => scenesRef.current.find((s) => s.id === sid))
+        .filter((s): s is LedScene => Boolean(s));
+      if (available.length < 2) {
+        setPlaylist(null);
+        return;
+      }
+      let nextIdx = (playlist.currentIndex + 1) % available.length;
+      if (playlist.shuffle && available.length > 2) {
+        do {
+          nextIdx = Math.floor(Math.random() * available.length);
+        } while (nextIdx === playlist.currentIndex);
+      }
+      const nextScene = available[nextIdx];
+      applySceneQuietRef.current(nextScene);
+      setPlaylist({
+        ...playlist,
+        currentIndex: nextIdx,
+        nextSwitchAt: Date.now() + playlist.intervalSec * 1000,
+      });
+      setPlaylistRemainingSec(playlist.intervalSec);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [playlist]);
+
+  // --- Custom Gradient Palette Flow Playback ---
+  const handleSaveGradient = (name: string, colors: RGB[]) => {
+    const preset: CustomGradientPreset = {
+      id: `grad-${Date.now()}`,
+      name,
+      colors,
+      isPreset: false,
+    };
+    setCustomGradients((prev) => [...prev, preset]);
+    showNotice(t(`Палитра «${name}» сохранена`, `Palette "${name}" saved`));
+  };
+
+  const handleDeleteGradient = (id: string) => {
+    if (activeGradientId === id) setActiveGradientId(null);
+    setCustomGradients((prev) => prev.filter((g) => g.id !== id));
+  };
+
+  const handlePlayGradient = (preset: CustomGradientPreset) => {
+    if (stripsRef.current.filter((s) => s.selected).length === 0) return;
+    if (fadeTimerRef.current) {
+      window.clearInterval(fadeTimerRef.current);
+      fadeTimerRef.current = null;
+    }
+    setActiveGradientId(preset.id);
+    const label = langRef.current === 'en' && preset.nameEn ? preset.nameEn : preset.name;
+    showNotice(t(`Запущена палитра «${label}»`, `Playing palette "${label}"`));
+  };
+
+  const handleStopGradient = () => {
+    setActiveGradientId(null);
+    showNotice(t('Перелив палитры остановлен', 'Palette flow stopped'));
+  };
+
+  useEffect(() => {
+    if (!activeGradientId) return;
+    const preset = customGradients.find((g) => g.id === activeGradientId);
+    if (!preset || preset.colors.length < 2) {
+      setActiveGradientId(null);
+      return;
+    }
+
+    let phase = 0;
+    const TICK_MS = 200;
+    const id = window.setInterval(() => {
+      if (document.hidden) return;
+      const targets = stripsRef.current.filter((s) => s.selected && s.power);
+      if (targets.length === 0) return;
+      const spd = targets[0]?.speed ?? 45;
+      const stopsPerSec = 0.08 + (spd / 100) * 0.65;
+      phase = (phase + stopsPerSec * (TICK_MS / 1000)) % preset.colors.length;
+      const i0 = Math.floor(phase) % preset.colors.length;
+      const i1 = (i0 + 1) % preset.colors.length;
+      const frac = phase - Math.floor(phase);
+      const nextColor = lerpRgb(preset.colors[i0], preset.colors[i1], frac);
+
+      setStrips((prev) =>
+        prev.map((s) =>
+          s.selected && s.power ? { ...s, color: nextColor, effect: 'static' } : s,
+        ),
+      );
+      void dispatchToStrips(
+        targets,
+        (s) =>
+          encodeColor(
+            s.protocol,
+            applyWhiteBalance(nextColor, s.whiteBalance),
+            s.brightness,
+            s.idealBrightnessMode,
+            s.rgbOrder,
+          ),
+        { silentLog: true },
+      );
+    }, TICK_MS);
+
+    return () => window.clearInterval(id);
+  }, [activeGradientId, customGradients, dispatchToStrips]);
 
   // --- Schedules ---
   const executeSchedule = useCallback(
@@ -2034,8 +2422,10 @@ export default function App() {
           s.selected ? { ...s, power: true, color: rgb, brightness, effect: 'static' } : s,
         ),
       );
-      void dispatchToStrips(targets, (s) =>
-        encodeColor(s.protocol, rgb, brightness, s.idealBrightnessMode, s.rgbOrder),
+      void dispatchToStrips(
+        targets,
+        (s) => encodeColor(s.protocol, rgb, brightness, s.idealBrightnessMode, s.rgbOrder),
+        { coalesceKey: 'music' },
       );
     },
     [dispatchToStrips],
@@ -2202,6 +2592,37 @@ export default function App() {
       }
     };
     reader.readAsText(file);
+  };
+
+  const handleImportQrPayload = (payload: QrSyncPayload) => {
+    if (Array.isArray(payload.s)) {
+      setScenes((prev) => {
+        const ids = new Set(prev.map((x) => x.id));
+        return [...prev, ...payload.s!.filter((x) => !x.isPreset && !ids.has(x.id))];
+      });
+    }
+    if (Array.isArray(payload.p)) {
+      setPinnedSceneIds((prev) => Array.from(new Set([...prev, ...payload.p!])));
+    }
+    if (Array.isArray(payload.b)) {
+      setEffectBookmarks((prev) => {
+        const ids = new Set(prev.map((x) => x.id));
+        return [...payload.b!.filter((x) => !ids.has(x.id)), ...prev].slice(0, 30);
+      });
+    }
+    if (Array.isArray(payload.g)) {
+      setCustomGradients((prev) => {
+        const ids = new Set(prev.map((x) => x.id));
+        return [...prev, ...payload.g!.filter((x) => !x.isPreset && !ids.has(x.id))];
+      });
+    }
+    if (Array.isArray(payload.sc)) {
+      setSchedules((prev) => {
+        const ids = new Set(prev.map((x) => x.id));
+        return [...prev, ...payload.sc!.filter((x) => x && typeof x.id === 'string' && !ids.has(x.id))];
+      });
+    }
+    showNotice(t('Настройки перенесены через QR', 'Settings transferred via QR'));
   };
 
   // --- Desktop keyboard shortcuts (Space power, Arrows brightness, 1-5 pinned scenes) ---
@@ -2465,8 +2886,10 @@ export default function App() {
             reconnectingId={reconnectingId}
             autoOpenLast={autoOpenLast}
             hapticsEnabled={hapticsEnabled}
+            keepAliveActive={keepAliveActive}
             onToggleAutoOpenLast={handleToggleAutoOpenLast}
             onToggleHapticsEnabled={setHapticsEnabled}
+            onToggleKeepAliveActive={setKeepAliveActive}
             onScan={handleScanBle}
             onOpenStrip={handleOpenStrip}
             onOpenGroup={handleOpenGroup}
@@ -2503,6 +2926,11 @@ export default function App() {
             favoriteColors={favoriteColors}
             effectBookmarks={effectBookmarks}
             pinnedScenes={pinnedScenes}
+            customGradients={customGradients}
+            activeGradientId={activeGradientId}
+            smoothTransitionMs={smoothTransitionMs}
+            playlist={playlist}
+            playlistRemainingSec={playlistRemainingSec}
             compactMode={compactMode}
             sleepTimer={sleepTimer}
             remainingSeconds={remainingSeconds}
@@ -2512,6 +2940,13 @@ export default function App() {
             onOpenSettings={setSettingsStripId}
             onToggleCompactMode={() => setCompactMode((v) => !v)}
             onApplyScene={handleApplyScene}
+            onStopPlaylist={handleStopPlaylist}
+            onSmoothTransitionChange={setSmoothTransitionMs}
+            onPlayGradient={handlePlayGradient}
+            onStopGradient={handleStopGradient}
+            onSaveGradient={handleSaveGradient}
+            onDeleteGradient={handleDeleteGradient}
+            onOpenQrSync={() => setQrSyncOpen(true)}
             onCopyToAllStrips={handleCopyToAllStrips}
             onMasterPower={handleMasterPower}
             onReconnectStrip={handleReconnectStrip}
@@ -2566,6 +3001,9 @@ export default function App() {
           <ScenesView
             scenes={scenes}
             pinnedSceneIds={pinnedSceneIds}
+            playlistSceneIds={playlistSceneIds}
+            playlist={playlist}
+            playlistRemainingSec={playlistRemainingSec}
             selectedCount={selectedStrips.length || strips.length}
             currentColor={activeColor}
             currentBrightness={activeBrightness}
@@ -2580,19 +3018,31 @@ export default function App() {
             onSaveScene={handleSaveScene}
             onUpdateScene={handleUpdateScene}
             onTogglePinScene={handleTogglePinScene}
+            onTogglePlaylistScene={handleTogglePlaylistScene}
+            onStartPlaylist={handleStartPlaylist}
+            onStopPlaylist={handleStopPlaylist}
+            onOpenQrSync={() => setQrSyncOpen(true)}
             onDeleteScene={handleDeleteScene}
           />
         )}
 
         {activeTab === 'protocols' && (
-          <ProtocolsView
-            strips={strips}
-            logs={logs}
-            onClearLogs={() => setLogs([])}
-            onSendRawHex={handleSendRawHex}
-            onExportBackup={handleExportBackup}
-            onImportBackup={handleImportBackup}
-          />
+          <Suspense
+            fallback={
+              <div className="py-12 text-center text-sm text-slate-400">
+                {t('Загрузка...', 'Loading...')}
+              </div>
+            }
+          >
+            <ProtocolsView
+              strips={strips}
+              logs={logs}
+              onClearLogs={() => setLogs([])}
+              onSendRawHex={handleSendRawHex}
+              onExportBackup={handleExportBackup}
+              onImportBackup={handleImportBackup}
+            />
+          </Suspense>
         )}
       </main>
 
@@ -2629,6 +3079,7 @@ export default function App() {
         onUpdateRoom={handleUpdateStripRoom}
         onUpdateProtocol={handleUpdateStripProtocol}
         onUpdateRgbOrder={handleUpdateRgbOrder}
+        onUpdateWhiteBalance={handleUpdateWhiteBalance}
         onTestChannelColor={handleTestChannelColor}
         onUpdateIdealBrightnessMode={handleUpdateIdealBrightnessMode}
         onUpdateAutoRestore={handleUpdateAutoRestore}
@@ -2637,6 +3088,21 @@ export default function App() {
         onRemove={handleRemoveStrip}
         onTestIdealCommand={handleTestIdealCommand}
       />
+
+      {qrSyncOpen && (
+        <Suspense fallback={null}>
+          <QrSyncModal
+            open={qrSyncOpen}
+            customScenes={scenes.filter((s) => !s.isPreset)}
+            pinnedSceneIds={pinnedSceneIds}
+            effectBookmarks={effectBookmarks}
+            customGradients={customGradients}
+            schedules={schedules}
+            onClose={() => setQrSyncOpen(false)}
+            onImportPayload={handleImportQrPayload}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

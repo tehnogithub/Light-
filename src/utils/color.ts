@@ -94,3 +94,40 @@ export function rgbCss(rgb: RGB, alpha = 1): string {
     ? `rgb(${rgb.r}, ${rgb.g}, ${rgb.b})`
     : `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${alpha})`;
 }
+
+export const DEFAULT_WHITE_BALANCE = { r: 1, g: 1, b: 1 } as const;
+
+export function sanitizeWhiteBalance(wb?: { r: number; g: number; b: number } | null): {
+  r: number;
+  g: number;
+  b: number;
+} {
+  if (!wb) return { ...DEFAULT_WHITE_BALANCE };
+  const safe = (v: unknown) =>
+    typeof v === 'number' && Number.isFinite(v) ? clamp(Math.round(v * 100) / 100, 0.4, 1) : 1;
+  return { r: safe(wb.r), g: safe(wb.g), b: safe(wb.b) };
+}
+
+export function applyWhiteBalance(
+  rgb: RGB,
+  wb?: { r: number; g: number; b: number } | null,
+): RGB {
+  if (!wb) return rgb;
+  const safe = sanitizeWhiteBalance(wb);
+  if (safe.r === 1 && safe.g === 1 && safe.b === 1) return rgb;
+  return {
+    r: clamp(Math.round(rgb.r * safe.r), 0, 255),
+    g: clamp(Math.round(rgb.g * safe.g), 0, 255),
+    b: clamp(Math.round(rgb.b * safe.b), 0, 255),
+  };
+}
+
+export function lerpRgb(a: RGB, b: RGB, t: number): RGB {
+  const k = clamp(t, 0, 1);
+  return {
+    r: Math.round(a.r + (b.r - a.r) * k),
+    g: Math.round(a.g + (b.g - a.g) * k),
+    b: Math.round(a.b + (b.b - a.b) * k),
+  };
+}
+

@@ -1,8 +1,10 @@
 import { useRef, useState } from 'react';
-import { Download, Send, Trash2, Lock, Unlock, Upload } from 'lucide-react';
+import { Download, RefreshCw, Send, Trash2, Lock, Unlock, Upload } from 'lucide-react';
 import type { LedStrip, PacketLogEntry } from '../types';
 import { ALL_PROTOCOL_IDS, PROTOCOL_SPECS, hexToBytes } from '../protocols/encoders';
 import { PROTOCOL_SUMMARY, localizeDefaultText, useLanguage } from '../i18n';
+
+declare const __APP_VERSION__: string;
 
 interface ProtocolsViewProps {
   strips: LedStrip[];
@@ -25,7 +27,59 @@ export function ProtocolsView({
   const [targetStripId, setTargetStripId] = useState<string>(strips[0]?.id ?? '');
   const [rawHex, setRawHex] = useState('7E 00 05 03 FF 40 00 00 EF');
   const [hexError, setHexError] = useState<string | null>(null);
+  const [updateStatus, setUpdateStatus] = useState<string | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const appVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'dev';
+
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true);
+    setUpdateStatus(null);
+    try {
+      if (!('serviceWorker' in navigator)) {
+        setUpdateStatus(
+          t('Сервис-воркер недоступен — обновите страницу вручную.', 'Service worker unavailable — reload manually.'),
+        );
+        return;
+      }
+      const regs = await navigator.serviceWorker.getRegistrations();
+      if (regs.length === 0) {
+        setUpdateStatus(t('Установлена актуальная версия.', 'You are on the latest version.'));
+        return;
+      }
+      await Promise.all(regs.map((r) => r.update()));
+      const hasWaiting = regs.some((r) => Boolean(r.waiting || r.installing));
+      setUpdateStatus(
+        hasWaiting
+          ? t('Найдено обновление — перезагрузите страницу.', 'Update found — reload the page to apply.')
+          : t('Обновлений нет. Версия актуальна.', 'No updates available. You are up to date.'),
+      );
+    } catch {
+      setUpdateStatus(t('Не удалось проверить обновление оффлайн.', 'Could not check for updates offline.'));
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
+
+  const handleResetCacheAndReload = async () => {
+    setCheckingUpdate(true);
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister()));
+      }
+    } catch {
+      // ignore cache cleanup errors
+    } finally {
+      // Note: localStorage is intentionally preserved so strips, scenes, and schedules stay intact
+      window.location.reload();
+    }
+  };
 
   const resolvedTargetId = strips.some((s) => s.id === targetStripId) ? targetStripId : (strips[0]?.id ?? '');
 
@@ -343,6 +397,47 @@ export function ProtocolsView({
               ))}
             </div>
           )}
+        </div>
+      </div>
+
+      {/* App version & offline cache controls */}
+      <div className="rounded-2xl border border-white/[0.08] bg-[#12151D] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="text-sm font-semibold text-slate-200">
+            {t('Версия приложения и кэш', 'App version & cache')}
+          </div>
+          <p className="text-xs text-slate-400">
+            {t('Сборка:', 'Build:')}{' '}
+            <span className="font-mono text-slate-200">{appVersion}</span>
+            {' · '}
+            {t(
+              'Сброс кэша не удаляет ленты, сцены и расписания.',
+              'Clearing cache never deletes your strips, scenes, or schedules.',
+            )}
+          </p>
+          {updateStatus && (
+            <p className="text-xs text-sky-300 pt-1">{updateStatus}</p>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={checkingUpdate}
+            onClick={() => void handleCheckUpdate()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium border border-white/[0.12] text-slate-200 hover:bg-white/[0.06] disabled:opacity-50 transition-colors"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
+            <span>{t('Проверить обновление', 'Check update')}</span>
+          </button>
+          <button
+            type="button"
+            disabled={checkingUpdate}
+            onClick={() => void handleResetCacheAndReload()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/[0.08] text-slate-100 hover:bg-white/[0.14] disabled:opacity-50 transition-colors"
+          >
+            <span>{t('Сбросить кэш и обновить', 'Reset cache & reload')}</span>
+          </button>
         </div>
       </div>
     </div>

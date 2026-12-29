@@ -61,6 +61,29 @@ export interface RGB {
   b: number;
 }
 
+export interface WhiteBalance {
+  r: number; // 0.4..1.0
+  g: number; // 0.4..1.0
+  b: number; // 0.4..1.0
+}
+
+export interface CustomGradientPreset {
+  id: string;
+  name: string;
+  nameEn?: string;
+  colors: RGB[]; // 2..6 stops
+  isPreset?: boolean;
+}
+
+export interface ScenePlaylistState {
+  active: boolean;
+  sceneIds: string[];
+  intervalSec: number;
+  shuffle: boolean;
+  currentIndex: number;
+  nextSwitchAt: number; // timestamp ms
+}
+
 export type IdealBrightnessMode = 'byte7' | 'rgb' | 'light' | 'byte15';
 
 export type IdealMultMode = 'short' | 'palette';
@@ -93,6 +116,7 @@ export interface LedStrip {
   effect: EffectId;
   speed: number; // 1..100
   rgbOrder?: RgbOrder;
+  whiteBalance?: WhiteBalance;
   idealBrightnessMode?: IdealBrightnessMode;
   idealMultMode?: IdealMultMode;
   rainbowDirection?: RainbowDirection;
