@@ -1,56 +1,119 @@
 import { useState } from 'react';
-import { Plus, Trash2, Play } from 'lucide-react';
-import type { EffectId, LedScene, RGB } from '../types';
-import { EFFECT_LIST } from '../protocols/encoders';
+import { Pencil, Pin, Play, Plus, Trash2 } from 'lucide-react';
+import type { EffectId, LedScene, ProtocolId, RGB, RainbowDirection } from '../types';
 import { rgbCss } from '../utils/color';
+import { formatHexByte } from '../utils/storage';
+import { EFFECT_LABELS, PRESET_SCENE_TEXT, useLanguage } from '../i18n';
 
 interface ScenesViewProps {
   scenes: LedScene[];
+  pinnedSceneIds: string[];
   selectedCount: number;
   currentColor: RGB;
   currentBrightness: number;
   currentEffect: EffectId;
   currentSpeed: number;
+  currentProtocol?: ProtocolId;
+  currentRainbowDirection?: RainbowDirection;
+  currentIdealMultCode?: number;
+  currentMagicSubtype?: 3 | 6;
+  currentMagicEffectCode?: number;
   onApplyScene: (scene: LedScene) => void;
   onSaveScene: (name: string, description: string) => void;
+  onUpdateScene: (id: string, name: string, description: string, overwriteLight: boolean) => void;
+  onTogglePinScene: (id: string) => void;
   onDeleteScene: (id: string) => void;
 }
 
 export function ScenesView({
   scenes,
+  pinnedSceneIds,
   selectedCount,
   currentColor,
   currentBrightness,
   currentEffect,
   currentSpeed,
+  currentProtocol,
+  currentRainbowDirection,
+  currentIdealMultCode,
+  currentMagicSubtype,
+  currentMagicEffectCode,
   onApplyScene,
   onSaveScene,
+  onUpdateScene,
+  onTogglePinScene,
   onDeleteScene,
 }: ScenesViewProps) {
+  const { lang, t } = useLanguage();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [showCreator, setShowCreator] = useState(false);
 
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editDesc, setEditDesc] = useState('');
+  const [editOverwriteLight, setEditOverwriteLight] = useState(false);
+
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    onSaveScene(name.trim(), description.trim() || 'Пользовательская сцена');
+    onSaveScene(
+      name.trim(),
+      description.trim() || t('Пользовательская сцена', 'Custom scene'),
+    );
     setName('');
     setDescription('');
     setShowCreator(false);
   };
 
-  const currentEffectLabel = EFFECT_LIST.find((e) => e.id === currentEffect)?.shortLabel ?? 'Статика';
+  const startEdit = (scene: LedScene) => {
+    setEditingId(scene.id);
+    setEditName(scene.name);
+    setEditDesc(scene.description);
+    setEditOverwriteLight(false);
+  };
+
+  const handleEditSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingId || !editName.trim()) return;
+    onUpdateScene(
+      editingId,
+      editName.trim(),
+      editDesc.trim() || t('Пользовательская сцена', 'Custom scene'),
+      editOverwriteLight,
+    );
+    setEditingId(null);
+  };
+
+  const currentEffectLabel =
+    lang === 'en' ? EFFECT_LABELS[currentEffect].en : EFFECT_LABELS[currentEffect].ru;
+  const showMagicMeta =
+    currentEffect === 'rainbow-wave' &&
+    (currentProtocol === 'magic' || currentProtocol === 'lotus') &&
+    typeof currentMagicEffectCode === 'number';
+  const showIdealMeta =
+    currentEffect === 'rainbow-wave' &&
+    currentProtocol === 'ideal-t2' &&
+    typeof currentIdealMultCode === 'number';
+
+  const sortedScenes = [...scenes].sort((a, b) => {
+    const aPinned = pinnedSceneIds.includes(a.id) ? 1 : 0;
+    const bPinned = pinnedSceneIds.includes(b.id) ? 1 : 0;
+    return bPinned - aPinned;
+  });
 
   return (
     <div className="space-y-8">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-100">
-            Сцены освещения
+            {t('Сцены освещения', 'Lighting scenes')}
           </h1>
           <p className="mt-1.5 text-sm text-slate-400">
-            Один клик переводит выбранные ленты ({selectedCount}) в нужный режим — команды автоматически конвертируются под протокол каждой ленты.
+            {t(
+              `Один клик переводит выбранные ленты (${selectedCount}) в нужный режим — команды автоматически конвертируются под протокол каждой ленты.`,
+              `One tap switches selected strips (${selectedCount}) to the chosen mood — commands adapt automatically for each protocol.`,
+            )}
           </p>
         </div>
         <button
@@ -59,7 +122,7 @@ export function ScenesView({
           className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold border border-white/[0.12] bg-[#161A24] text-slate-100 hover:bg-[#1E2331] transition-colors whitespace-nowrap shrink-0"
         >
           <Plus className="w-4 h-4" />
-          <span>Сохранить текущий свет</span>
+          <span>{t('Сохранить текущий свет', 'Save current light')}</span>
         </button>
       </div>
 
@@ -68,7 +131,7 @@ export function ScenesView({
           onSubmit={handleCreate}
           className="rounded-2xl border border-white/[0.1] bg-[#12151D] p-5 space-y-4"
         >
-          <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs text-slate-400">
             <span
               className="w-4 h-4 rounded-full border border-white/20 shrink-0"
               style={{ backgroundColor: rgbCss(currentColor) }}
@@ -77,13 +140,38 @@ export function ScenesView({
               RGB({currentColor.r}, {currentColor.g}, {currentColor.b})
             </span>
             <span aria-hidden="true" className="text-slate-600">·</span>
-            <span className="tabular-nums">Яркость {currentBrightness}%</span>
+            <span className="tabular-nums">
+              {t(`Яркость ${currentBrightness}%`, `Brightness ${currentBrightness}%`)}
+            </span>
             <span aria-hidden="true" className="text-slate-600">·</span>
-            <span>{currentEffectLabel}</span>
+            <span>
+              {currentEffectLabel}
+              {currentEffect === 'rainbow-wave'
+                ? currentRainbowDirection === 'rtl'
+                  ? ' ←'
+                  : ' →'
+                : ''}
+            </span>
+            {showMagicMeta && (
+              <>
+                <span aria-hidden="true" className="text-slate-600">·</span>
+                <span className="font-mono text-slate-200">
+                  0x0{currentMagicSubtype ?? 3} / {formatHexByte(currentMagicEffectCode!)}
+                </span>
+              </>
+            )}
+            {showIdealMeta && (
+              <>
+                <span aria-hidden="true" className="text-slate-600">·</span>
+                <span className="font-mono text-slate-200">MULT #{currentIdealMultCode}</span>
+              </>
+            )}
             {currentEffect !== 'static' && (
               <>
                 <span aria-hidden="true" className="text-slate-600">·</span>
-                <span className="tabular-nums">Скорость {currentSpeed}%</span>
+                <span className="tabular-nums">
+                  {t(`Скорость ${currentSpeed}%`, `Speed ${currentSpeed}%`)}
+                </span>
               </>
             )}
           </div>
@@ -94,14 +182,14 @@ export function ScenesView({
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="Название сцены (например, Игровой вечер)"
+              placeholder={t('Название сцены (например, Игровой вечер)', 'Scene name (e.g. Gaming night)')}
               className="w-full rounded-lg border border-white/[0.1] bg-[#0B0D12] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:border-white/30 focus:outline-none"
             />
             <input
               type="text"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Короткое описание (необязательно)"
+              placeholder={t('Короткое описание (необязательно)', 'Short description (optional)')}
               className="w-full rounded-lg border border-white/[0.1] bg-[#0B0D12] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:border-white/30 focus:outline-none"
             />
           </div>
@@ -112,21 +200,36 @@ export function ScenesView({
               onClick={() => setShowCreator(false)}
               className="px-4 py-2 rounded-lg text-sm font-medium text-slate-400 hover:text-slate-200 transition-colors"
             >
-              Отмена
+              {t('Отмена', 'Cancel')}
             </button>
             <button
               type="submit"
               className="px-4 py-2 rounded-lg text-sm font-semibold bg-slate-100 text-[#0B0D12] hover:bg-white transition-colors"
             >
-              Добавить сцену
+              {t('Добавить сцену', 'Add scene')}
             </button>
           </div>
         </form>
       )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-        {scenes.map((scene) => {
-          const effectLabel = EFFECT_LIST.find((e) => e.id === scene.effect)?.shortLabel ?? 'Статика';
+        {sortedScenes.map((scene) => {
+          const isPinned = pinnedSceneIds.includes(scene.id);
+          const isEditing = editingId === scene.id;
+          const presetText = scene.isPreset ? PRESET_SCENE_TEXT[scene.id] : undefined;
+          const displayName = presetText
+            ? lang === 'en'
+              ? presetText.nameEn
+              : presetText.nameRu
+            : scene.name;
+          const displayDesc = presetText
+            ? lang === 'en'
+              ? presetText.descEn
+              : presetText.descRu
+            : scene.description;
+
+          const effectLabel =
+            lang === 'en' ? EFFECT_LABELS[scene.effect].en : EFFECT_LABELS[scene.effect].ru;
           const barBg =
             scene.effect === 'rainbow' || scene.effect === 'rainbow-wave' || scene.effect === 'spectrum-flow'
               ? 'linear-gradient(90deg, #FF3B5C, #FF9F1C, #FFE600, #2DD881, #22B8CF, #5C6BFF, #E03CC4)'
@@ -137,66 +240,148 @@ export function ScenesView({
           return (
             <div
               key={scene.id}
-              className="group rounded-2xl border border-white/[0.08] bg-[#12151D] p-5 flex flex-col justify-between gap-5 transition-colors hover:border-white/[0.16]"
+              className={`group rounded-2xl border bg-[#12151D] p-5 flex flex-col justify-between gap-5 transition-colors ${
+                isPinned ? 'border-sky-400/35' : 'border-white/[0.08] hover:border-white/[0.16]'
+              }`}
             >
               <div className="space-y-4">
-                <div
-                  aria-hidden="true"
-                  className="h-2.5 w-full rounded-full"
-                  style={{
-                    background: barBg,
-                    opacity: Math.max(0.35, scene.brightness / 100),
-                    boxShadow: `0 0 24px ${rgbCss(scene.color, 0.25)}`,
-                  }}
-                />
-                <div>
-                  <h3 className="text-base font-semibold text-slate-100">{scene.name}</h3>
-                  <p className="mt-1 text-sm text-slate-400 leading-relaxed">{scene.description}</p>
-                </div>
-              </div>
-
-              <div className="space-y-4">
-                <div className="flex items-center gap-2 text-xs text-slate-500">
-                  <span className="tabular-nums">Яркость {scene.brightness}%</span>
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    {effectLabel}
-                    {scene.effect === 'rainbow-wave'
-                      ? scene.rainbowDirection === 'rtl'
-                        ? ' ←'
-                        : ' →'
-                      : ''}
-                  </span>
-                  {scene.effect !== 'static' && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="tabular-nums">{scene.speed}%</span>
-                    </>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-3">
+                  <div
+                    aria-hidden="true"
+                    className="h-2.5 flex-1 rounded-full"
+                    style={{
+                      background: barBg,
+                      opacity: Math.max(0.35, scene.brightness / 100),
+                      boxShadow: `0 0 24px ${rgbCss(scene.color, 0.25)}`,
+                    }}
+                  />
                   <button
                     type="button"
-                    disabled={selectedCount === 0}
-                    onClick={() => onApplyScene(scene)}
-                    className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-medium bg-white/[0.08] text-slate-100 hover:bg-white/[0.14] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+                    onClick={() => onTogglePinScene(scene.id)}
+                    aria-label={isPinned ? t('Открепить сцену', 'Unpin scene') : t('Закрепить сверху', 'Pin to top')}
+                    title={isPinned ? t('Открепить', 'Unpin') : t('Закрепить сверху', 'Pin to top')}
+                    className={`p-1.5 rounded-lg transition-colors shrink-0 ${
+                      isPinned
+                        ? 'text-sky-300 bg-sky-500/15 hover:bg-sky-500/25'
+                        : 'text-slate-600 hover:text-slate-200 hover:bg-white/[0.06]'
+                    }`}
                   >
-                    <Play className="w-3.5 h-3.5" />
-                    <span>Применить</span>
+                    <Pin className="w-3.5 h-3.5" />
                   </button>
-                  {!scene.isPreset && (
+                </div>
+
+                {isEditing ? (
+                  <form onSubmit={handleEditSubmit} className="space-y-3">
+                    <input
+                      type="text"
+                      required
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      className="w-full rounded-lg border border-white/[0.14] bg-[#0B0D12] px-3 py-1.5 text-sm text-slate-100 focus:border-white/30 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={editDesc}
+                      onChange={(e) => setEditDesc(e.target.value)}
+                      className="w-full rounded-lg border border-white/[0.1] bg-[#0B0D12] px-3 py-1.5 text-xs text-slate-200 focus:border-white/30 focus:outline-none"
+                    />
+                    <label className="flex items-center gap-2 text-xs text-slate-400 select-none">
+                      <input
+                        type="checkbox"
+                        checked={editOverwriteLight}
+                        onChange={(e) => setEditOverwriteLight(e.target.checked)}
+                        className="rounded border-white/25 bg-[#0B0D12] accent-slate-100 w-3.5 h-3.5"
+                      />
+                      <span>{t('Обновить цвет и режим из пульта', 'Update color & mode from active light')}</span>
+                    </label>
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditingId(null)}
+                        className="px-2.5 py-1 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-200"
+                      >
+                        {t('Отмена', 'Cancel')}
+                      </button>
+                      <button
+                        type="submit"
+                        className="px-3 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-[#0B0D12] hover:bg-white"
+                      >
+                        {t('Сохранить', 'Save')}
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <div>
+                    <h3 className="text-base font-semibold text-slate-100">{displayName}</h3>
+                    <p className="mt-1 text-sm text-slate-400 leading-relaxed">{displayDesc}</p>
+                  </div>
+                )}
+              </div>
+
+              {!isEditing && (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
+                    <span className="tabular-nums">
+                      {t(`Яркость ${scene.brightness}%`, `Brightness ${scene.brightness}%`)}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {effectLabel}
+                      {scene.effect === 'rainbow-wave'
+                        ? scene.rainbowDirection === 'rtl'
+                          ? ' ←'
+                          : ' →'
+                        : ''}
+                    </span>
+                    {scene.effect === 'rainbow-wave' && typeof scene.magicEffectCode === 'number' && !scene.isPreset && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono text-slate-400">
+                          0x0{scene.magicModeSubtype ?? 3}/{formatHexByte(scene.magicEffectCode)}
+                        </span>
+                      </>
+                    )}
+                    {scene.effect !== 'static' && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="tabular-nums">{scene.speed}%</span>
+                      </>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => onDeleteScene(scene.id)}
-                      aria-label={`Удалить сцену ${scene.name}`}
-                      className="p-2 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                      disabled={selectedCount === 0}
+                      onClick={() => onApplyScene(scene)}
+                      className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-medium bg-white/[0.08] text-slate-100 hover:bg-white/[0.14] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Play className="w-3.5 h-3.5" />
+                      <span>{t('Применить', 'Apply')}</span>
                     </button>
-                  )}
+                    {!scene.isPreset && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => startEdit(scene)}
+                          aria-label={t(`Редактировать сцену ${scene.name}`, `Edit scene ${scene.name}`)}
+                          className="p-2 rounded-lg text-slate-500 hover:text-slate-100 hover:bg-white/[0.08] transition-colors"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteScene(scene.id)}
+                          aria-label={t(`Удалить сцену ${scene.name}`, `Delete scene ${scene.name}`)}
+                          className="p-2 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           );
         })}

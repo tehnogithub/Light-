@@ -1,26 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  ArrowLeft,
-  ArrowLeftRight,
-  Bluetooth,
-  BluetoothSearching,
-  Check,
-  Copy,
-  Download,
-  Gauge,
-  Link2,
-  Lock,
-  Moon,
-  Plus,
-  Power,
-  Settings2,
-  Sparkles,
-  Sun,
-  Upload,
-  X,
-} from 'lucide-react';
+import { Bluetooth, BluetoothSearching, Clock, Cpu, Layers, Link2, Sparkles } from 'lucide-react';
 import type {
   AppTab,
+  EffectBookmark,
   EffectId,
   EncodedPacket,
   IdealBrightnessMode,
@@ -31,18 +13,15 @@ import type {
   ProtocolId,
   RGB,
   RainbowDirection,
+  RgbOrder,
   ScheduleItem,
   SleepTimerState,
+  SunriseState,
 } from './types';
 import {
-  COLOR_SWATCHES,
   DEFAULT_SCENES,
-  EFFECT_LIST,
-  IDEAL_MULT_EFFECTS,
-  MAGIC_CLASSIC_EFFECTS,
   PROTOCOL_SPECS,
   RAINBOW_PALETTE_BYTES,
-  WHITE_PRESETS,
   bytesToHex,
   encodeBrightness,
   encodeColor,
@@ -65,174 +44,87 @@ import {
   sendIdealRainbowPalette,
   writeBytesToStrip,
 } from './protocols/webBluetooth';
-import { hexToRgb, hsvToRgb, rgbCss, rgbToHex, rgbToHsv } from './utils/color';
-import { ColorWheel } from './components/ColorWheel';
-import { StripVisualizer } from './components/StripVisualizer';
+import { hexToRgb, hsvToRgb, rgbToHex, rgbToHsv } from './utils/color';
+import {
+  DEMO_STRIPS_TEMPLATE,
+  formatHexByte,
+  loadAutoOpenLast,
+  loadCompactMode,
+  loadHapticsEnabled,
+  loadInitialBookmarks,
+  loadInitialFavorites,
+  loadInitialScenes,
+  loadInitialSchedules,
+  loadInitialStrips,
+  loadLastStripId,
+  loadPinnedSceneIds,
+  sanitizeStrip,
+  saveAutoOpenLast,
+  saveBookmarksToStorage,
+  saveCompactMode,
+  saveCustomScenesToStorage,
+  saveFavoritesToStorage,
+  saveHapticsEnabled,
+  saveLastStripId,
+  savePinnedSceneIds,
+  saveSchedulesToStorage,
+  saveStripsToStorage,
+} from './utils/storage';
+import { triggerHaptic } from './utils/haptics';
+import {
+  IDEAL_MULT_LABELS,
+  MAGIC_CLASSIC_LABELS,
+  PRESET_SCENE_TEXT,
+  localizeDefaultText,
+  useLanguage,
+} from './i18n';
+import { ControlView, type LiveTranslationItem } from './components/ControlView';
 import { DevicesHome } from './components/DevicesHome';
 import { DeviceSettingsModal, type IdealTestVariant } from './components/DeviceSettingsModal';
 import { SchedulesView } from './components/SchedulesView';
-import { MusicSyncCard } from './components/MusicSyncCard';
 import { ScenesView } from './components/ScenesView';
 import { ProtocolsView } from './components/ProtocolsView';
 import { PWAInstallButton } from './components/PWAInstallButton';
 
-const STORAGE_SCENES_KEY = 'svetopult_custom_scenes_v1';
-const STORAGE_STRIPS_KEY = 'svetopult_strips_v2';
-const STORAGE_SCHEDULES_KEY = 'svetopult_schedules_v1';
-const STORAGE_FAVORITES_KEY = 'svetopult_fav_colors_v1';
-
-const DEMO_STRIPS_TEMPLATE: LedStrip[] = [
-  {
-    id: 'demo-lotus',
-    name: 'Стол и монитор',
-    room: 'Кабинет',
-    protocol: 'lotus',
-    connectionType: 'virtual',
-    connected: true,
-    selected: true,
-    power: true,
-    color: { r: 255, g: 132, b: 48 },
-    brightness: 78,
-    effect: 'static',
-    speed: 45,
-  },
-  {
-    id: 'demo-magic',
-    name: 'Потолочная ниша',
-    room: 'Гостиная',
-    protocol: 'magic',
-    connectionType: 'virtual',
-    connected: true,
-    selected: true,
-    power: true,
-    color: { r: 42, g: 176, b: 255 },
-    brightness: 72,
-    effect: 'static',
-    speed: 45,
-  },
-  {
-    id: 'demo-ideal',
-    name: 'Гирлянда-штора',
-    room: 'Спальня',
-    protocol: 'ideal-t1',
-    connectionType: 'virtual',
-    connected: true,
-    selected: true,
-    power: true,
-    color: { r: 224, g: 82, b: 196 },
-    brightness: 68,
-    effect: 'breathe',
-    speed: 32,
-  },
-];
-
-function formatTime(): string {
-  return new Date().toLocaleTimeString('ru-RU', { hour12: false });
-}
-
-function loadInitialStrips(): LedStrip[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_STRIPS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as LedStrip[];
-    if (!Array.isArray(parsed)) return [];
-    const migratedGrad9Key = 'svetopult_rainbow_wave_grad9_v1';
-    const shouldMigrateGrad9 = !localStorage.getItem(migratedGrad9Key);
-    const result = parsed.map((s) => {
-      const rawCode =
-        typeof s.idealRainbowMultCode === 'number'
-          ? Math.min(9, Math.max(0, Math.round(s.idealRainbowMultCode)))
-          : 9;
-      const magicModeSubtype: 3 | 6 = s.magicModeSubtype === 6 ? 6 : 3;
-      const magicEffectCode =
-        typeof s.magicEffectCode === 'number'
-          ? Math.min(255, Math.max(0, Math.round(s.magicEffectCode)))
-          : 0x8a;
-      return {
-        ...s,
-        effect: s.effect === 'spectrum-flow' ? 'static' : s.effect,
-        idealMultMode: (s.idealMultMode === 'palette' ? 'palette' : 'short') as IdealMultMode,
-        rainbowDirection: (s.rainbowDirection === 'rtl' ? 'rtl' : 'ltr') as RainbowDirection,
-        idealRainbowMultCode: shouldMigrateGrad9 && rawCode === 2 ? 9 : rawCode,
-        magicModeSubtype,
-        magicEffectCode,
-        connected: s.connectionType === 'ble' ? false : s.connected,
-        isBusy: s.connectionType === 'ble' ? false : s.isBusy,
-      };
-    });
-    if (shouldMigrateGrad9) {
-      localStorage.setItem(migratedGrad9Key, '1');
-      localStorage.setItem(STORAGE_STRIPS_KEY, JSON.stringify(result));
-    }
-    return result;
-  } catch {
-    return [];
-  }
-}
-
-function loadInitialScenes(): LedScene[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_SCENES_KEY);
-    if (!raw) return DEFAULT_SCENES;
-    const custom = JSON.parse(raw) as LedScene[];
-    if (!Array.isArray(custom)) return DEFAULT_SCENES;
-    return [...DEFAULT_SCENES, ...custom.filter((s) => !s.isPreset)];
-  } catch {
-    return DEFAULT_SCENES;
-  }
-}
-
-function loadInitialSchedules(): ScheduleItem[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_SCHEDULES_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as ScheduleItem[];
-    if (!Array.isArray(parsed)) return [];
-    const migratedKey = 'svetopult_sched_keep_state_v1';
-    if (!localStorage.getItem(migratedKey)) {
-      const migrated = parsed.map((item) => {
-        if (item.id.startsWith('slot-on-') && item.action === 'on') {
-          const { brightness: _b, color: _c, effect: _e, ...rest } = item;
-          return rest;
-        }
-        return item;
-      });
-      localStorage.setItem(migratedKey, '1');
-      localStorage.setItem(STORAGE_SCHEDULES_KEY, JSON.stringify(migrated));
-      return migrated;
-    }
-    return parsed;
-  } catch {
-    return [];
-  }
-}
-
-function loadInitialFavorites(): RGB[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_FAVORITES_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as RGB[];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function formatTimerShort(totalSec: number): string {
-  const safe = Math.max(0, Math.floor(totalSec));
-  const m = Math.floor(safe / 60);
-  const s = safe % 60;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+function formatTime(locale: string): string {
+  return new Date().toLocaleTimeString(locale, { hour12: false });
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<AppTab>('devices');
-  const [strips, setStrips] = useState<LedStrip[]>(loadInitialStrips);
+  const { lang, toggleLang, t } = useLanguage();
+  const [initialSetup] = useState(() => {
+    const loadedStrips = loadInitialStrips();
+    const shouldAutoOpen = loadAutoOpenLast();
+    const lastId = loadLastStripId();
+    if (shouldAutoOpen && loadedStrips.length > 0) {
+      const targetId = loadedStrips.some((s) => s.id === lastId) ? lastId! : loadedStrips[0].id;
+      return {
+        tab: 'control' as AppTab,
+        autoOpen: shouldAutoOpen,
+        strips: loadedStrips.map((s) => ({ ...s, selected: s.id === targetId })),
+      };
+    }
+    return {
+      tab: 'devices' as AppTab,
+      autoOpen: shouldAutoOpen,
+      strips: loadedStrips,
+    };
+  });
+
+  const [activeTab, setActiveTab] = useState<AppTab>(initialSetup.tab);
+  const [strips, setStrips] = useState<LedStrip[]>(initialSetup.strips);
+  const [autoOpenLast, setAutoOpenLast] = useState<boolean>(initialSetup.autoOpen);
+  const [compactMode, setCompactMode] = useState<boolean>(loadCompactMode);
+  const [hapticsEnabled, setHapticsEnabled] = useState<boolean>(loadHapticsEnabled);
   const [scenes, setScenes] = useState<LedScene[]>(loadInitialScenes);
+  const [pinnedSceneIds, setPinnedSceneIds] = useState<string[]>(loadPinnedSceneIds);
   const [schedules, setSchedules] = useState<ScheduleItem[]>(loadInitialSchedules);
   const [favoriteColors, setFavoriteColors] = useState<RGB[]>(loadInitialFavorites);
+  const [effectBookmarks, setEffectBookmarks] = useState<EffectBookmark[]>(loadInitialBookmarks);
   const [sleepTimer, setSleepTimer] = useState<SleepTimerState | null>(null);
   const [remainingSeconds, setRemainingSeconds] = useState(0);
+  const [sunrise, setSunrise] = useState<SunriseState | null>(null);
+  const [sunriseRemainingSeconds, setSunriseRemainingSeconds] = useState(0);
   const [logs, setLogs] = useState<PacketLogEntry[]>([]);
   const [settingsStripId, setSettingsStripId] = useState<string | null>(null);
   const [reconnectingId, setReconnectingId] = useState<string | null>(null);
@@ -242,21 +134,23 @@ export default function App() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const throttleTimerRef = useRef<number | null>(null);
+  const restoreBrightnessTimerRef = useRef<number | null>(null);
+  const restoreLightTimerRef = useRef<number | null>(null);
+  const sceneSpeedTimerRef = useRef<number | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
   const isScanningRef = useRef(false);
   const bgDisconnectTimerRef = useRef<number | null>(null);
   const stripsRef = useRef<LedStrip[]>(strips);
   stripsRef.current = strips;
+  const scenesRef = useRef<LedScene[]>(scenes);
+  scenesRef.current = scenes;
+  const hapticsEnabledRef = useRef<boolean>(hapticsEnabled);
+  hapticsEnabledRef.current = hapticsEnabled;
+  const langRef = useRef(lang);
+  langRef.current = lang;
 
-  const saveStripsNow = useCallback((list: LedStrip[]) => {
-    try {
-      const toSave = list.map((s) =>
-        s.effect === 'spectrum-flow' ? { ...s, effect: 'static' as EffectId } : s,
-      );
-      localStorage.setItem(STORAGE_STRIPS_KEY, JSON.stringify(toSave));
-    } catch {
-      // ignore storage quota
-    }
+  const tapHaptic = useCallback((ms = 10) => {
+    if (hapticsEnabledRef.current) triggerHaptic(ms);
   }, []);
 
   const showNotice = useCallback((text: string) => {
@@ -272,37 +166,44 @@ export default function App() {
 
   useEffect(() => {
     if (!hasSpectrumActive) {
-      saveStripsNow(strips);
+      saveStripsToStorage(strips);
       return;
     }
-    const id = window.setTimeout(() => saveStripsNow(strips), 500);
+    const id = window.setTimeout(() => saveStripsToStorage(strips), 500);
     return () => window.clearTimeout(id);
-  }, [strips, hasSpectrumActive, saveStripsNow]);
+  }, [strips, hasSpectrumActive]);
 
   useEffect(() => {
-    try {
-      const custom = scenes.filter((s) => !s.isPreset);
-      localStorage.setItem(STORAGE_SCENES_KEY, JSON.stringify(custom));
-    } catch {
-      // ignore storage quota
-    }
+    saveCustomScenesToStorage(scenes);
   }, [scenes]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_SCHEDULES_KEY, JSON.stringify(schedules));
-    } catch {
-      // ignore storage quota
-    }
+    savePinnedSceneIds(pinnedSceneIds);
+  }, [pinnedSceneIds]);
+
+  useEffect(() => {
+    saveAutoOpenLast(autoOpenLast);
+  }, [autoOpenLast]);
+
+  useEffect(() => {
+    saveCompactMode(compactMode);
+  }, [compactMode]);
+
+  useEffect(() => {
+    saveHapticsEnabled(hapticsEnabled);
+  }, [hapticsEnabled]);
+
+  useEffect(() => {
+    saveSchedulesToStorage(schedules);
   }, [schedules]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_FAVORITES_KEY, JSON.stringify(favoriteColors));
-    } catch {
-      // ignore storage quota
-    }
+    saveFavoritesToStorage(favoriteColors);
   }, [favoriteColors]);
+
+  useEffect(() => {
+    saveBookmarksToStorage(effectBookmarks);
+  }, [effectBookmarks]);
 
   const selectedStrips = useMemo(() => strips.filter((s) => s.selected), [strips]);
   const primaryStrip = selectedStrips[0] ?? strips[0] ?? null;
@@ -332,7 +233,19 @@ export default function App() {
   );
   const anySelectedOn = selectedStrips.some((s) => s.power);
   const allSelected = strips.length > 0 && selectedStrips.length === strips.length;
-  const presetFileInputRef = useRef<HTMLInputElement | null>(null);
+  const pinnedScenes = useMemo(
+    () =>
+      pinnedSceneIds
+        .map((id) => scenes.find((sc) => sc.id === id))
+        .filter((sc): sc is LedScene => Boolean(sc)),
+    [pinnedSceneIds, scenes],
+  );
+
+  const quickReconnectTarget = useMemo(() => {
+    const selectedOffline = selectedStrips.find((s) => s.connectionType === 'ble' && !s.connected);
+    if (selectedOffline) return selectedOffline;
+    return strips.find((s) => s.connectionType === 'ble' && !s.connected) ?? null;
+  }, [selectedStrips, strips]);
 
   useEffect(() => {
     setHexDraft(rgbToHex(activeColor));
@@ -342,7 +255,7 @@ export default function App() {
     const newEntry: PacketLogEntry = {
       ...entry,
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      timestamp: formatTime(),
+      timestamp: formatTime(langRef.current === 'en' ? 'en-GB' : 'ru-RU'),
     };
     setLogs((prev) => [newEntry, ...prev].slice(0, 60));
   }, []);
@@ -354,6 +267,7 @@ export default function App() {
       options?: { silentLog?: boolean },
     ) => {
       const silent = Boolean(options?.silentLog);
+      const isEn = langRef.current === 'en';
       await Promise.all(
         targets.map(async (strip) => {
           const packet = encoder(strip);
@@ -387,7 +301,7 @@ export default function App() {
                 plaintextHex,
                 encrypted: packet.encrypted,
                 delivery: 'error',
-                errorMessage: 'Лента не подключена.',
+                errorMessage: isEn ? 'Strip is not connected.' : 'Лента не подключена.',
               });
             }
             return;
@@ -405,12 +319,17 @@ export default function App() {
                 plaintextHex,
                 encrypted: packet.encrypted,
                 delivery: ok ? 'sent' : 'error',
-                errorMessage: ok ? undefined : 'Нет активного GATT-соединения.',
+                errorMessage: ok
+                  ? undefined
+                  : isEn
+                    ? 'No active GATT connection.'
+                    : 'Нет активного GATT-соединения.',
               });
             }
           } catch (err) {
             if (!silent) {
-              const msg = formatBluetoothError(err) || 'Ошибка записи Bluetooth.';
+              const msg =
+                formatBluetoothError(err) || (isEn ? 'Bluetooth write error.' : 'Ошибка записи Bluetooth.');
               appendLog({
                 stripId: strip.id,
                 stripName: strip.name,
@@ -439,146 +358,6 @@ export default function App() {
     },
     [dispatchToStrips],
   );
-
-  // Instant 1-click Bluetooth scan (just like Lotus Lantern / Magic Lantern / ideal LED+)
-  const handleScanBle = async () => {
-    setScanError(null);
-    isScanningRef.current = true;
-    setIsScanning(true);
-    try {
-      const res = await connectBleStrip(
-        { preferredProtocol: 'auto', filterMode: 'all' },
-        (disconnectedId) => {
-          setStrips((prev) =>
-            prev.map((s) => (s.id === disconnectedId ? { ...s, connected: false } : s)),
-          );
-          showNotice('Bluetooth-лента отключена.');
-        },
-      );
-
-      const newStrip: LedStrip = {
-        id: res.id,
-        name: res.bleDeviceName,
-        room: 'Комната',
-        protocol: res.protocol,
-        connectionType: 'ble',
-        connected: true,
-        selected: true,
-        power: true,
-        color: { r: 255, g: 132, b: 48 },
-        brightness: 80,
-        effect: 'static',
-        speed: 45,
-        idealBrightnessMode: res.protocol === 'ideal-t2' ? 'light' : undefined,
-        bleDeviceId: res.bleDeviceId,
-        bleDeviceName: res.bleDeviceName,
-        serviceUuid: res.serviceUuid,
-        characteristicUuid: res.characteristicUuid,
-      };
-
-      setStrips((prev) => {
-        const existing = prev.find((s) => s.id === res.id);
-        const others = prev.filter((s) => s.id !== res.id).map((s) => ({ ...s, selected: false }));
-        if (existing) {
-          return [
-            {
-              ...existing,
-              connected: true,
-              selected: true,
-              bleDeviceId: res.bleDeviceId,
-              bleDeviceName: res.bleDeviceName,
-              serviceUuid: res.serviceUuid,
-              characteristicUuid: res.characteristicUuid,
-            },
-            ...others,
-          ];
-        }
-        return [newStrip, ...others];
-      });
-
-      setActiveTab('control');
-      // Only auto-sync RTC clock on controllers with verified 0x83 support (Lotus / Magic)
-      const clockPkt = supportsHardwareClock(res.protocol)
-        ? encodeSyncClock(res.protocol, new Date())
-        : null;
-      if (clockPkt) {
-        void writeBytesToStrip(res.id, clockPkt.bytes, res.protocol)
-          .then((ok) => {
-            appendLog({
-              stripId: res.id,
-              stripName: newStrip.name,
-              protocol: res.protocol,
-              commandLabel: clockPkt.commandLabel,
-              hex: bytesToHex(clockPkt.bytes),
-              plaintextHex: clockPkt.plaintextBytes ? bytesToHex(clockPkt.plaintextBytes) : undefined,
-              encrypted: clockPkt.encrypted,
-              delivery: ok ? 'sent' : 'error',
-              errorMessage: ok ? undefined : 'Нет активного GATT-соединения.',
-            });
-          })
-          .catch((err) => {
-            appendLog({
-              stripId: res.id,
-              stripName: newStrip.name,
-              protocol: res.protocol,
-              commandLabel: clockPkt.commandLabel,
-              hex: bytesToHex(clockPkt.bytes),
-              plaintextHex: clockPkt.plaintextBytes ? bytesToHex(clockPkt.plaintextBytes) : undefined,
-              encrypted: clockPkt.encrypted,
-              delivery: 'error',
-              errorMessage: formatBluetoothError(err) || 'Не удалось синхронизировать часы.',
-            });
-          });
-      }
-      showNotice(
-        clockPkt
-          ? `Подключено: ${newStrip.name} (${PROTOCOL_SPECS[res.protocol].shortName}) — время синхронизировано`
-          : `Подключено: ${newStrip.name} (${PROTOCOL_SPECS[res.protocol].shortName})`,
-      );
-    } catch (err) {
-      const msg = formatBluetoothError(err);
-      if (msg) {
-        setScanError(msg);
-      }
-    } finally {
-      isScanningRef.current = false;
-      setIsScanning(false);
-    }
-  };
-
-  const handleLoadDemo = () => {
-    setStrips(DEMO_STRIPS_TEMPLATE.map((s) => ({ ...s })));
-    setScanError(null);
-    showNotice('Добавлены 3 демо-ленты для проверки интерфейса');
-  };
-
-  const handleClearDemo = () => {
-    setStrips((prev) => prev.filter((s) => s.connectionType !== 'virtual'));
-    setActiveTab('devices');
-    showNotice('Демо-ленты удалены');
-  };
-
-  const handleOpenStrip = (id: string) => {
-    setStrips((prev) => prev.map((s) => ({ ...s, selected: s.id === id })));
-    setActiveTab('control');
-  };
-
-  const handleOpenGroup = () => {
-    setStrips((prev) => prev.map((s) => ({ ...s, selected: true })));
-    setActiveTab('control');
-  };
-
-  const handleToggleSelectStrip = (id: string) => {
-    setStrips((prev) => prev.map((s) => (s.id === id ? { ...s, selected: !s.selected } : s)));
-  };
-
-  const handleToggleSelectAll = () => {
-    setStrips((prev) => prev.map((s) => ({ ...s, selected: !allSelected })));
-  };
-
-  const restoreBrightnessTimerRef = useRef<number | null>(null);
-  const restoreLightTimerRef = useRef<number | null>(null);
-  const sceneSpeedTimerRef = useRef<number | null>(null);
 
   const cancelPendingDispatches = useCallback(() => {
     if (throttleTimerRef.current) {
@@ -612,16 +391,16 @@ export default function App() {
           void dispatchToStrips(targets, (s) => {
             const brt = overrideBrightness ?? s.brightness;
             const col = overrideColor ?? s.color;
-            // Preserve dynamic effects (e.g. ideal-t2 MULT) when restoring power without a forced color
             if (!overrideColor && s.effect !== 'static') {
               return encodeEffect(s.protocol, s.effect, col, brt, s.speed, s.idealBrightnessMode, {
                 rainbowDirection: s.rainbowDirection,
                 idealRainbowMultCode: s.idealRainbowMultCode,
                 magicModeSubtype: s.magicModeSubtype,
                 magicEffectCode: s.magicEffectCode,
+                rgbOrder: s.rgbOrder,
               });
             }
-            return encodeColor(s.protocol, col, brt, s.idealBrightnessMode);
+            return encodeColor(s.protocol, col, brt, s.idealBrightnessMode, s.rgbOrder);
           });
         }
         const needSeparateBrightness = targets.filter(
@@ -639,6 +418,7 @@ export default function App() {
                 overrideBrightness ?? s.brightness,
                 overrideColor ?? s.color,
                 s.idealBrightnessMode,
+                s.rgbOrder,
               ),
             );
           }, skipColor ? 0 : 120);
@@ -648,9 +428,199 @@ export default function App() {
     [dispatchToStrips],
   );
 
+  const restoreStripAfterConnect = useCallback(
+    (strip: LedStrip) => {
+      if (strip.autoRestoreOnConnect === false) return;
+      const connectedStrip: LedStrip = { ...strip, connected: true };
+      window.setTimeout(() => {
+        if (!connectedStrip.power) {
+          void dispatchToStrips([connectedStrip], (s) => encodePower(s.protocol, false));
+          return;
+        }
+        void dispatchToStrips([connectedStrip], (s) => encodePower(s.protocol, true));
+        scheduleRestoreState([connectedStrip]);
+      }, 280);
+    },
+    [dispatchToStrips, scheduleRestoreState],
+  );
+
+  // Instant 1-click Bluetooth scan
+  const handleScanBle = async () => {
+    setScanError(null);
+    isScanningRef.current = true;
+    setIsScanning(true);
+    try {
+      const res = await connectBleStrip(
+        { preferredProtocol: 'auto', filterMode: 'all' },
+        (disconnectedId) => {
+          setStrips((prev) =>
+            prev.map((s) => (s.id === disconnectedId ? { ...s, connected: false } : s)),
+          );
+          showNotice(t('Bluetooth-лента отключена.', 'Bluetooth strip disconnected.'));
+        },
+      );
+
+      const newStrip: LedStrip = {
+        id: res.id,
+        name: res.bleDeviceName,
+        room: t('Комната', 'Room'),
+        protocol: res.protocol,
+        connectionType: 'ble',
+        connected: true,
+        selected: true,
+        power: true,
+        color: { r: 255, g: 132, b: 48 },
+        brightness: 80,
+        effect: 'static',
+        speed: 45,
+        rgbOrder: 'RGB',
+        idealBrightnessMode: res.protocol === 'ideal-t2' ? 'light' : undefined,
+        magicModeSubtype: 3,
+        magicEffectCode: 0x8a,
+        bleDeviceId: res.bleDeviceId,
+        bleDeviceName: res.bleDeviceName,
+        serviceUuid: res.serviceUuid,
+        characteristicUuid: res.characteristicUuid,
+      };
+
+      setStrips((prev) => {
+        const existing = prev.find(
+          (s) => s.bleDeviceId === res.bleDeviceId || s.id === res.id,
+        );
+        const others = prev
+          .filter((s) => s.id !== existing?.id && s.id !== res.id)
+          .map((s) => ({ ...s, selected: false }));
+        if (existing) {
+          return [
+            {
+              ...existing,
+              connected: true,
+              selected: true,
+              bleDeviceId: res.bleDeviceId,
+              bleDeviceName: res.bleDeviceName,
+              serviceUuid: res.serviceUuid,
+              characteristicUuid: res.characteristicUuid,
+            },
+            ...others,
+          ];
+        }
+        return [newStrip, ...others];
+      });
+
+      saveLastStripId(res.id);
+      setActiveTab('control');
+      const clockPkt = supportsHardwareClock(res.protocol)
+        ? encodeSyncClock(res.protocol, new Date())
+        : null;
+      if (clockPkt) {
+        void writeBytesToStrip(res.id, clockPkt.bytes, res.protocol)
+          .then((ok) => {
+            appendLog({
+              stripId: res.id,
+              stripName: newStrip.name,
+              protocol: res.protocol,
+              commandLabel: clockPkt.commandLabel,
+              hex: bytesToHex(clockPkt.bytes),
+              plaintextHex: clockPkt.plaintextBytes ? bytesToHex(clockPkt.plaintextBytes) : undefined,
+              encrypted: clockPkt.encrypted,
+              delivery: ok ? 'sent' : 'error',
+              errorMessage: ok
+                ? undefined
+                : t('Нет активного GATT-соединения.', 'No active GATT connection.'),
+            });
+          })
+          .catch((err) => {
+            appendLog({
+              stripId: res.id,
+              stripName: newStrip.name,
+              protocol: res.protocol,
+              commandLabel: clockPkt.commandLabel,
+              hex: bytesToHex(clockPkt.bytes),
+              plaintextHex: clockPkt.plaintextBytes ? bytesToHex(clockPkt.plaintextBytes) : undefined,
+              encrypted: clockPkt.encrypted,
+              delivery: 'error',
+              errorMessage:
+                formatBluetoothError(err) ||
+                t('Не удалось синхронизировать часы.', 'Failed to sync hardware clock.'),
+            });
+          });
+      }
+      const existingMatch = stripsRef.current.find(
+        (s) => s.bleDeviceId === res.bleDeviceId || s.id === res.id,
+      );
+      if (existingMatch && existingMatch.autoRestoreOnConnect !== false) {
+        restoreStripAfterConnect({
+          ...existingMatch,
+          connected: true,
+          bleDeviceId: res.bleDeviceId,
+          bleDeviceName: res.bleDeviceName,
+          serviceUuid: res.serviceUuid,
+          characteristicUuid: res.characteristicUuid,
+        });
+      }
+      showNotice(
+        clockPkt
+          ? t(
+              `Подключено: ${newStrip.name} (${PROTOCOL_SPECS[res.protocol].shortName}) — время синхронизировано`,
+              `Connected: ${newStrip.name} (${PROTOCOL_SPECS[res.protocol].shortName}) — clock synced`,
+            )
+          : t(
+              `Подключено: ${newStrip.name} (${PROTOCOL_SPECS[res.protocol].shortName})`,
+              `Connected: ${newStrip.name} (${PROTOCOL_SPECS[res.protocol].shortName})`,
+            ),
+      );
+    } catch (err) {
+      const msg = formatBluetoothError(err);
+      if (msg) setScanError(msg);
+    } finally {
+      isScanningRef.current = false;
+      setIsScanning(false);
+    }
+  };
+
+  const handleLoadDemo = () => {
+    setStrips(
+      DEMO_STRIPS_TEMPLATE.map((s) => ({
+        ...s,
+        name: localizeDefaultText(s.name, langRef.current),
+        room: localizeDefaultText(s.room, langRef.current),
+      })),
+    );
+    setScanError(null);
+    showNotice(
+      t('Добавлены 3 демо-ленты для проверки интерфейса', 'Added 3 demo strips to preview the interface'),
+    );
+  };
+
+  const handleClearDemo = () => {
+    setStrips((prev) => prev.filter((s) => s.connectionType !== 'virtual'));
+    setActiveTab('devices');
+    showNotice(t('Демо-ленты удалены', 'Demo strips removed'));
+  };
+
+  const handleOpenStrip = (id: string) => {
+    saveLastStripId(id);
+    setStrips((prev) => prev.map((s) => ({ ...s, selected: s.id === id })));
+    setActiveTab('control');
+  };
+
+  const handleOpenGroup = () => {
+    setStrips((prev) => prev.map((s) => ({ ...s, selected: true })));
+    setActiveTab('control');
+  };
+
+  const handleToggleSelectStrip = (id: string) => {
+    setStrips((prev) => prev.map((s) => (s.id === id ? { ...s, selected: !s.selected } : s)));
+  };
+
+  const handleToggleSelectAll = () => {
+    setStrips((prev) => prev.map((s) => ({ ...s, selected: !allSelected })));
+  };
+
   const handleToggleSinglePower = (id: string) => {
     const target = strips.find((s) => s.id === id);
     if (!target) return;
+    tapHaptic(10);
     const nextPower = !target.power;
     setStrips((prev) => prev.map((s) => (s.id === id ? { ...s, power: nextPower } : s)));
     void dispatchToStrips([{ ...target, power: nextPower }], () =>
@@ -661,14 +631,74 @@ export default function App() {
     }
   };
 
+  const handleToggleRoomPower = (room: string, nextPower: boolean) => {
+    const targets = stripsRef.current.filter((s) => s.room.trim() === room);
+    if (targets.length === 0) return;
+    tapHaptic(12);
+    setStrips((prev) =>
+      prev.map((s) => (s.room.trim() === room ? { ...s, power: nextPower } : s)),
+    );
+    void dispatchToStrips(targets, (s) => encodePower(s.protocol, nextPower));
+    if (nextPower) {
+      scheduleRestoreState(targets.map((s) => ({ ...s, power: true })));
+    }
+    const roomLabel = localizeDefaultText(room, langRef.current);
+    showNotice(
+      nextPower
+        ? t(`Комната «${roomLabel}»: включено`, `Room "${roomLabel}": turned on`)
+        : t(`Комната «${roomLabel}»: выключено`, `Room "${roomLabel}": turned off`),
+    );
+  };
+
+  const handleRoomBrightnessChange = (room: string, brightness: number) => {
+    const targets = stripsRef.current.filter((s) => s.room.trim() === room);
+    if (targets.length === 0) return;
+    setStrips((prev) =>
+      prev.map((s) => (s.room.trim() === room ? { ...s, brightness, power: true } : s)),
+    );
+    scheduleDispatch(targets, (s) =>
+      encodeBrightness(s.protocol, brightness, s.color, s.idealBrightnessMode, s.rgbOrder),
+    );
+  };
+
   const handleMasterPower = (nextPower: boolean) => {
     const targets = stripsRef.current.filter((s) => s.selected);
     if (targets.length === 0) return;
+    tapHaptic(12);
     setStrips((prev) => prev.map((s) => (s.selected ? { ...s, power: nextPower } : s)));
     void dispatchToStrips(targets, (s) => encodePower(s.protocol, nextPower));
     if (nextPower) {
       scheduleRestoreState(targets.map((t) => ({ ...t, power: true })));
     }
+  };
+
+  const handleTurnOffAll = () => {
+    const poweredOn = stripsRef.current.filter((s) => s.power);
+    if (poweredOn.length === 0) return;
+    tapHaptic(16);
+    setStrips((prev) => prev.map((s) => (s.power ? { ...s, power: false } : s)));
+    void dispatchToStrips(poweredOn, (s) => encodePower(s.protocol, false));
+    showNotice(
+      t(
+        `Выключены все ленты (${poweredOn.length})`,
+        `Turned off all strips (${poweredOn.length})`,
+      ),
+    );
+  };
+
+  const handleToggleAutoOpenLast = (enabled: boolean) => {
+    setAutoOpenLast(enabled);
+    if (enabled && primaryStrip) {
+      saveLastStripId(primaryStrip.id);
+    }
+    showNotice(
+      enabled
+        ? t(
+            'Последняя активная лента будет открываться при запуске',
+            'Last active strip will open automatically on launch',
+          )
+        : t('Автооткрытие последней ленты выключено', 'Auto-open last strip disabled'),
+    );
   };
 
   const handleColorChange = (rgb: RGB) => {
@@ -678,9 +708,8 @@ export default function App() {
       prev.map((s) => (s.selected ? { ...s, color: rgb, power: true, effect: 'static' } : s)),
     );
     scheduleDispatch(targets, (s) =>
-      encodeColor(s.protocol, rgb, s.brightness, s.idealBrightnessMode),
+      encodeColor(s.protocol, rgb, s.brightness, s.idealBrightnessMode, s.rgbOrder),
     );
-    // Re-send brightness after color when firmware expects a separate LIGHT command
     const needLightFollowup = targets.filter(
       (s) =>
         s.protocol === 'ideal-t1' ||
@@ -702,9 +731,106 @@ export default function App() {
     if (targets.length === 0) return;
     setStrips((prev) => prev.map((s) => (s.selected ? { ...s, brightness, power: true } : s)));
     scheduleDispatch(targets, (s) =>
-      encodeBrightness(s.protocol, brightness, s.color, s.idealBrightnessMode),
+      encodeBrightness(s.protocol, brightness, s.color, s.idealBrightnessMode, s.rgbOrder),
     );
   };
+
+  const dispatchRainbowWave = useCallback(
+    async (
+      targets: LedStrip[],
+      overrides?: {
+        direction?: RainbowDirection;
+        multCode?: number;
+        multMode?: IdealMultMode;
+        magicModeSubtype?: 3 | 6;
+        magicEffectCode?: number;
+      },
+    ) => {
+      const paletteTargets = targets.filter(
+        (s) =>
+          s.protocol === 'ideal-t2' &&
+          s.connectionType === 'ble' &&
+          s.connected &&
+          (overrides?.multMode ?? s.idealMultMode ?? 'short') === 'palette',
+      );
+      const standardTargets = targets.filter((s) => !paletteTargets.some((p) => p.id === s.id));
+
+      if (standardTargets.length > 0) {
+        void dispatchToStrips(standardTargets, (s) =>
+          encodeEffect(s.protocol, 'rainbow-wave', s.color, s.brightness, s.speed, s.idealBrightnessMode, {
+            rainbowDirection: overrides?.direction ?? s.rainbowDirection,
+            idealRainbowMultCode: overrides?.multCode ?? s.idealRainbowMultCode,
+            magicModeSubtype: overrides?.magicModeSubtype ?? s.magicModeSubtype,
+            magicEffectCode: overrides?.magicEffectCode ?? s.magicEffectCode,
+            rgbOrder: s.rgbOrder,
+          }),
+        );
+      }
+
+      if (paletteTargets.length > 0) {
+        await Promise.all(
+          paletteTargets.map(async (s) => {
+            const slot = overrides?.multCode ?? s.idealRainbowMultCode ?? 9;
+            const dir = overrides?.direction ?? s.rainbowDirection ?? 'ltr';
+            const headerPkt = encodeIdealMultHeader(slot, s.speed, dir, s.brightness, 6);
+            const res = await sendIdealRainbowPalette(
+              s.id,
+              headerPkt.bytes,
+              RAINBOW_PALETTE_BYTES,
+            );
+            const isEn = langRef.current === 'en';
+            const ackLabel = res.replyText
+              ? `${isEn ? 'reply' : 'ответ'}: ${res.replyText}`
+              : res.gotAck
+                ? `${isEn ? 'HEX reply' : 'ответ HEX'}: ${res.replyHex ?? (isEn ? 'received' : 'получен')}`
+                : res.hasNotifyChar
+                  ? isEn
+                    ? 'no 9601 reply'
+                    : 'без ответа 9601'
+                  : isEn
+                    ? 'no 9601 channel'
+                    : 'нет канала 9601';
+            appendLog({
+              stripId: s.id,
+              stripName: s.name,
+              protocol: s.protocol,
+              commandLabel: res.usedDataChar
+                ? `${headerPkt.commandLabel} + RGB18 (${ackLabel})`
+                : `${headerPkt.commandLabel} (${isEn ? 'no 960a channel' : 'нет канала 960a'}, ${ackLabel})`,
+              hex: bytesToHex(headerPkt.bytes),
+              plaintextHex: headerPkt.plaintextBytes ? bytesToHex(headerPkt.plaintextBytes) : undefined,
+              encrypted: true,
+              delivery: res.ok ? 'sent' : 'error',
+              errorMessage: res.errorMessage,
+            });
+            if (res.ok && !res.usedDataChar) {
+              showNotice(
+                isEn
+                  ? `No 960a channel (${ackLabel}) — switch to "07 MULT"`
+                  : `Нет канала 960a (${ackLabel}) — переключите на «07 MULT»`,
+              );
+            } else if (res.ok) {
+              showNotice(
+                isEn
+                  ? `Sent 6-color palette (${ackLabel})`
+                  : `Отправлена палитра 6 цветов (${ackLabel})`,
+              );
+            }
+          }),
+        );
+      }
+
+      const needLightFollowup = targets.filter(
+        (s) =>
+          s.protocol === 'ideal-t1' ||
+          (s.protocol === 'ideal-t2' && (s.idealBrightnessMode ?? 'light') === 'light'),
+      );
+      if (needLightFollowup.length > 0) {
+        scheduleRestoreState(needLightFollowup, undefined, undefined, true);
+      }
+    },
+    [appendLog, dispatchToStrips, scheduleRestoreState, showNotice],
+  );
 
   const handleEffectChange = (effect: EffectId) => {
     const targets = stripsRef.current.filter((s) => s.selected);
@@ -720,6 +846,7 @@ export default function App() {
         idealRainbowMultCode: s.idealRainbowMultCode,
         magicModeSubtype: s.magicModeSubtype,
         magicEffectCode: s.magicEffectCode,
+        rgbOrder: s.rgbOrder,
       }),
     );
     const needLightFollowup = targets.filter(
@@ -751,89 +878,6 @@ export default function App() {
     }
   };
 
-  const dispatchRainbowWave = useCallback(
-    async (
-      targets: LedStrip[],
-      overrides?: {
-        direction?: RainbowDirection;
-        multCode?: number;
-        multMode?: IdealMultMode;
-        magicModeSubtype?: 3 | 6;
-        magicEffectCode?: number;
-      },
-    ) => {
-      const paletteTargets = targets.filter(
-        (s) =>
-          s.protocol === 'ideal-t2' &&
-          s.connectionType === 'ble' &&
-          s.connected &&
-          (overrides?.multMode ?? s.idealMultMode ?? 'short') === 'palette',
-      );
-      const standardTargets = targets.filter((s) => !paletteTargets.some((p) => p.id === s.id));
-
-      if (standardTargets.length > 0) {
-        void dispatchToStrips(standardTargets, (s) =>
-          encodeEffect(s.protocol, 'rainbow-wave', s.color, s.brightness, s.speed, s.idealBrightnessMode, {
-            rainbowDirection: overrides?.direction ?? s.rainbowDirection,
-            idealRainbowMultCode: overrides?.multCode ?? s.idealRainbowMultCode,
-            magicModeSubtype: overrides?.magicModeSubtype ?? s.magicModeSubtype,
-            magicEffectCode: overrides?.magicEffectCode ?? s.magicEffectCode,
-          }),
-        );
-      }
-
-      if (paletteTargets.length > 0) {
-        await Promise.all(
-          paletteTargets.map(async (s) => {
-            const slot = overrides?.multCode ?? s.idealRainbowMultCode ?? 9;
-            const dir = overrides?.direction ?? s.rainbowDirection ?? 'ltr';
-            const headerPkt = encodeIdealMultHeader(slot, s.speed, dir, s.brightness, 6);
-            const res = await sendIdealRainbowPalette(
-              s.id,
-              headerPkt.bytes,
-              RAINBOW_PALETTE_BYTES,
-            );
-            const ackLabel = res.replyText
-              ? `ответ: ${res.replyText}`
-              : res.gotAck
-                ? `ответ HEX: ${res.replyHex ?? 'получен'}`
-                : res.hasNotifyChar
-                  ? 'без ответа 9601'
-                  : 'нет канала 9601';
-            appendLog({
-              stripId: s.id,
-              stripName: s.name,
-              protocol: s.protocol,
-              commandLabel: res.usedDataChar
-                ? `${headerPkt.commandLabel} + RGB18 (${ackLabel})`
-                : `${headerPkt.commandLabel} (нет канала 960a, ${ackLabel})`,
-              hex: bytesToHex(headerPkt.bytes),
-              plaintextHex: headerPkt.plaintextBytes ? bytesToHex(headerPkt.plaintextBytes) : undefined,
-              encrypted: true,
-              delivery: res.ok ? 'sent' : 'error',
-              errorMessage: res.errorMessage,
-            });
-            if (res.ok && !res.usedDataChar) {
-              showNotice(`Нет канала 960a (${ackLabel}) — переключите на «07 MULT»`);
-            } else if (res.ok) {
-              showNotice(`Отправлена палитра 6 цветов (${ackLabel})`);
-            }
-          }),
-        );
-      }
-
-      const needLightFollowup = targets.filter(
-        (s) =>
-          s.protocol === 'ideal-t1' ||
-          (s.protocol === 'ideal-t2' && (s.idealBrightnessMode ?? 'light') === 'light'),
-      );
-      if (needLightFollowup.length > 0) {
-        scheduleRestoreState(needLightFollowup, undefined, undefined, true);
-      }
-    },
-    [appendLog, dispatchToStrips, scheduleRestoreState, showNotice],
-  );
-
   const handleRainbowDirectionChange = (direction: RainbowDirection) => {
     const targets = stripsRef.current.filter((s) => s.selected);
     if (targets.length === 0) return;
@@ -856,7 +900,8 @@ export default function App() {
         return {
           ...s,
           rainbowDirection: direction,
-          magicEffectCode: isMagicIc && typeof nextMagicCode === 'number' ? nextMagicCode : s.magicEffectCode,
+          magicEffectCode:
+            isMagicIc && typeof nextMagicCode === 'number' ? nextMagicCode : s.magicEffectCode,
           effect: 'rainbow-wave',
           power: true,
         };
@@ -867,17 +912,22 @@ export default function App() {
       ...(typeof nextMagicCode === 'number' ? { magicEffectCode: nextMagicCode } : {}),
     });
     if (typeof nextMagicCode === 'number') {
-      const hexLabel = `0x${nextMagicCode.toString(16).toUpperCase().padStart(2, '0')}`;
       showNotice(
         direction === 'ltr'
-          ? `Волна радуги → (адресный код ${hexLabel})`
-          : `← Волна радуги (адресный код ${hexLabel})`,
+          ? t(
+              `Волна радуги → (адресный код ${formatHexByte(nextMagicCode)})`,
+              `Rainbow Wave → (IC code ${formatHexByte(nextMagicCode)})`,
+            )
+          : t(
+              `← Волна радуги (адресный код ${formatHexByte(nextMagicCode)})`,
+              `← Rainbow Wave (IC code ${formatHexByte(nextMagicCode)})`,
+            ),
       );
     } else {
       showNotice(
         direction === 'ltr'
-          ? 'Волна радуги: слева направо →'
-          : 'Волна радуги: справа налево ←',
+          ? t('Волна радуги: слева направо →', 'Rainbow Wave: left to right →')
+          : t('Волна радуги: справа налево ←', 'Rainbow Wave: right to left ←'),
       );
     }
   };
@@ -892,8 +942,9 @@ export default function App() {
       ),
     );
     void dispatchRainbowWave(targets, { multCode: safeCode });
-    const label = IDEAL_MULT_EFFECTS.find((e) => e.code === safeCode)?.label ?? `#${safeCode}`;
-    showNotice(`Волна радуги: #${safeCode} ${label}`);
+    const loc = IDEAL_MULT_LABELS[safeCode];
+    const label = loc ? (lang === 'en' ? loc.en : loc.ru) : `#${safeCode}`;
+    showNotice(t(`Волна радуги: #${safeCode} ${label}`, `Rainbow Wave: #${safeCode} ${label}`));
   };
 
   const handleRainbowFormatChange = (multMode: IdealMultMode) => {
@@ -907,8 +958,8 @@ export default function App() {
     void dispatchRainbowWave(targets, { multMode });
     showNotice(
       multMode === 'palette'
-        ? 'Волна радуги: 10 MULT + палитра из 7 цветов'
-        : 'Волна радуги: стандартная команда 07 MULT',
+        ? t('Волна радуги: 10 MULT + палитра', 'Rainbow Wave: 10 MULT + palette')
+        : t('Волна радуги: стандартная команда 07 MULT', 'Rainbow Wave: standard 07 MULT frame'),
     );
   };
 
@@ -938,15 +989,17 @@ export default function App() {
           : s,
       ),
     );
-    void dispatchRainbowWave(targets, {
-      magicModeSubtype: subType,
-      magicEffectCode: nextCode,
-    });
-    const hexLabel = `0x${nextCode.toString(16).toUpperCase().padStart(2, '0')}`;
+    void dispatchRainbowWave(targets, { magicModeSubtype: subType, magicEffectCode: nextCode });
     showNotice(
       subType === 6
-        ? `Magic Lantern: адресные эффекты 0x06 (код ${hexLabel})`
-        : `Magic Lantern: классика 0x03 (код ${hexLabel})`,
+        ? t(
+            `Magic Lantern: адресные эффекты 0x06 (код ${formatHexByte(nextCode)})`,
+            `Magic Lantern: IC effects 0x06 (code ${formatHexByte(nextCode)})`,
+          )
+        : t(
+            `Magic Lantern: классика 0x03 (код ${formatHexByte(nextCode)})`,
+            `Magic Lantern: classic 0x03 (code ${formatHexByte(nextCode)})`,
+          ),
     );
   };
 
@@ -962,12 +1015,76 @@ export default function App() {
       ),
     );
     void dispatchRainbowWave(targets, { magicEffectCode: safeCode });
-    const hexLabel = `0x${safeCode.toString(16).toUpperCase().padStart(2, '0')}`;
-    const presetLabel = MAGIC_CLASSIC_EFFECTS.find((e) => e.code === safeCode)?.label;
-    showNotice(presetLabel ? `Режим ${hexLabel} (${presetLabel})` : `Magic Lantern: код ${hexLabel}`);
+    const hexLabel = formatHexByte(safeCode);
+    const loc = MAGIC_CLASSIC_LABELS[safeCode];
+    const presetLabel = loc ? (lang === 'en' ? loc.en : loc.ru) : undefined;
+    showNotice(
+      presetLabel
+        ? t(`Режим ${hexLabel} (${presetLabel})`, `Mode ${hexLabel} (${presetLabel})`)
+        : t(`Magic Lantern: код ${hexLabel}`, `Magic Lantern: code ${hexLabel}`),
+    );
   };
 
-  // --- Smooth software-driven full-spectrum color transition (all colors, silky smooth) ---
+  // --- Named effect code bookmarks ---
+  const handleSaveBookmark = (name: string) => {
+    if (!primaryStrip) return;
+    const bm: EffectBookmark = {
+      id: `bm-${Date.now()}`,
+      name,
+      protocol: primaryStrip.protocol,
+      direction: activeRainbowDirection,
+      speed: activeSpeed,
+      ...(primaryStrip.protocol === 'ideal-t2'
+        ? { idealMultCode: activeRainbowMultCode, idealMultMode: activeIdealMultMode }
+        : { magicModeSubtype: activeMagicSubtype, magicEffectCode: activeMagicEffectCode }),
+    };
+    setEffectBookmarks((prev) => [bm, ...prev].slice(0, 20));
+    showNotice(t(`Закладка «${name}» сохранена`, `Bookmark "${name}" saved`));
+  };
+
+  const handleRenameBookmark = (id: string, name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    setEffectBookmarks((prev) => prev.map((b) => (b.id === id ? { ...b, name: trimmed } : b)));
+    showNotice(t(`Закладка переименована: «${trimmed}»`, `Bookmark renamed to "${trimmed}"`));
+  };
+
+  const handleApplyBookmark = (bm: EffectBookmark) => {
+    const targets = stripsRef.current.filter((s) => s.selected);
+    if (targets.length === 0) return;
+    setStrips((prev) =>
+      prev.map((s) => {
+        if (!s.selected) return s;
+        return {
+          ...s,
+          power: true,
+          effect: 'rainbow-wave',
+          rainbowDirection: bm.direction,
+          speed: bm.speed ?? s.speed,
+          idealRainbowMultCode:
+            typeof bm.idealMultCode === 'number' ? bm.idealMultCode : s.idealRainbowMultCode,
+          idealMultMode: bm.idealMultMode ?? s.idealMultMode,
+          magicModeSubtype: bm.magicModeSubtype ?? s.magicModeSubtype,
+          magicEffectCode:
+            typeof bm.magicEffectCode === 'number' ? bm.magicEffectCode : s.magicEffectCode,
+        };
+      }),
+    );
+    void dispatchRainbowWave(targets, {
+      direction: bm.direction,
+      multCode: bm.idealMultCode,
+      multMode: bm.idealMultMode,
+      magicModeSubtype: bm.magicModeSubtype,
+      magicEffectCode: bm.magicEffectCode,
+    });
+    showNotice(t(`Применена закладка «${bm.name}»`, `Applied bookmark "${bm.name}"`));
+  };
+
+  const handleDeleteBookmark = (id: string) => {
+    setEffectBookmarks((prev) => prev.filter((b) => b.id !== id));
+  };
+
+  // --- Smooth software-driven full-spectrum color transition ---
   const spectrumHueRef = useRef<Map<string, number>>(new Map());
   const spectrumLastRgbRef = useRef<Map<string, RGB>>(new Map());
 
@@ -991,10 +1108,7 @@ export default function App() {
         activeIds.add(s.id);
 
         let hue = spectrumHueRef.current.get(s.id);
-        if (hue === undefined) {
-          hue = rgbToHsv(s.color).h;
-        }
-        // Speed 1..100 -> ~4.7..72 deg/sec (full 360° cycle in ~77s down to ~5s)
+        if (hue === undefined) hue = rgbToHsv(s.color).h;
         const degPerSec = 4 + (s.speed / 100) * 68;
         const nextHue = (hue + degPerSec * (TICK_MS / 1000)) % 360;
         spectrumHueRef.current.set(s.id, nextHue);
@@ -1016,7 +1130,6 @@ export default function App() {
         }
       }
 
-      // Drop stale entries for strips that exited spectrum-flow
       for (const id of spectrumHueRef.current.keys()) {
         if (!activeIds.has(id)) {
           spectrumHueRef.current.delete(id);
@@ -1033,14 +1146,12 @@ export default function App() {
         );
       }
 
-      if (toSend.length > 0) {
-        for (const item of toSend) {
-          void dispatchToStrips(
-            [item.strip],
-            (st) => encodeColor(st.protocol, item.rgb, st.brightness, st.idealBrightnessMode),
-            { silentLog: true },
-          );
-        }
+      for (const item of toSend) {
+        void dispatchToStrips(
+          [item.strip],
+          (st) => encodeColor(st.protocol, item.rgb, st.brightness, st.idealBrightnessMode, st.rgbOrder),
+          { silentLog: true },
+        );
       }
     }, TICK_MS);
 
@@ -1049,7 +1160,35 @@ export default function App() {
 
   const handleUpdateStripProtocol = (id: string, protocol: ProtocolId) => {
     setStrips((prev) => prev.map((s) => (s.id === id ? { ...s, protocol } : s)));
-    showNotice(`Протокол изменён: ${PROTOCOL_SPECS[protocol].shortName}`);
+    showNotice(
+      t(
+        `Протокол изменён: ${PROTOCOL_SPECS[protocol].shortName}`,
+        `Protocol changed: ${PROTOCOL_SPECS[protocol].shortName}`,
+      ),
+    );
+  };
+
+  const handleUpdateRgbOrder = (id: string, rgbOrder: RgbOrder) => {
+    setStrips((prev) => prev.map((s) => (s.id === id ? { ...s, rgbOrder } : s)));
+    const target = stripsRef.current.find((s) => s.id === id);
+    if (target && target.effect === 'static') {
+      void dispatchToStrips([{ ...target, rgbOrder }], (s) =>
+        encodeColor(s.protocol, s.color, s.brightness, s.idealBrightnessMode, rgbOrder),
+      );
+    }
+    showNotice(t(`Порядок каналов: ${rgbOrder}`, `Channel order: ${rgbOrder}`));
+  };
+
+  const handleTestChannelColor = async (strip: LedStrip, color: RGB, label: string) => {
+    await dispatchToStrips([strip], (s) =>
+      encodeColor(s.protocol, color, Math.max(40, s.brightness), s.idealBrightnessMode, s.rgbOrder),
+    );
+    showNotice(
+      t(
+        `Тест канала (${strip.rgbOrder ?? 'RGB'}): ${label}`,
+        `Channel test (${strip.rgbOrder ?? 'RGB'}): ${label}`,
+      ),
+    );
   };
 
   const handleUpdateIdealBrightnessMode = (id: string, mode: IdealBrightnessMode) => {
@@ -1057,16 +1196,16 @@ export default function App() {
     const target = stripsRef.current.find((s) => s.id === id);
     if (target) {
       void dispatchToStrips([{ ...target, idealBrightnessMode: mode }], (s) =>
-        encodeBrightness(s.protocol, s.brightness, s.color, mode),
+        encodeBrightness(s.protocol, s.brightness, s.color, mode, s.rgbOrder),
       );
     }
     const labels: Record<IdealBrightnessMode, string> = {
-      byte7: 'SGLS: байт 7',
-      rgb: 'RGB-масштаб',
-      light: 'Команда LIGHT',
-      byte15: 'SGLS: байт 15',
+      byte7: t('SGLS: байт 7', 'SGLS: byte 7'),
+      rgb: t('RGB-масштаб', 'RGB scaling'),
+      light: t('Команда LIGHT', 'LIGHT command'),
+      byte15: t('SGLS: байт 15', 'SGLS: byte 15'),
     };
-    showNotice(`Режим яркости: ${labels[mode]}`);
+    showNotice(t(`Режим яркости: ${labels[mode]}`, `Brightness mode: ${labels[mode]}`));
   };
 
   const handleRenameStrip = (id: string, name: string) => {
@@ -1075,6 +1214,12 @@ export default function App() {
 
   const handleUpdateStripRoom = (id: string, room: string) => {
     setStrips((prev) => prev.map((s) => (s.id === id ? { ...s, room } : s)));
+  };
+
+  const handleUpdateAutoRestore = (id: string, enabled: boolean) => {
+    setStrips((prev) =>
+      prev.map((s) => (s.id === id ? { ...s, autoRestoreOnConnect: enabled } : s)),
+    );
   };
 
   const handleDisconnectStrip = (id: string) => {
@@ -1091,7 +1236,12 @@ export default function App() {
           : s,
       ),
     );
-    showNotice('Лента отключена — можно управлять из родного приложения');
+    showNotice(
+      t(
+        'Лента отключена — можно управлять из родного приложения',
+        'Strip disconnected — you can use the native app now',
+      ),
+    );
   };
 
   const handleDisconnectAllBle = () => {
@@ -1110,10 +1260,15 @@ export default function App() {
           : s,
       ),
     );
-    showNotice('Bluetooth освобождён — можно управлять из родного приложения');
+    showNotice(
+      t(
+        'Bluetooth освобождён — можно управлять из родного приложения',
+        'Bluetooth released — you can use native apps now',
+      ),
+    );
   };
 
-  // Stop background streaming safely without breaking the Bluetooth picker or wiping user settings
+  // Stop background streaming safely without breaking the Bluetooth picker or wiping settings
   useEffect(() => {
     const clearBgDisconnectTimer = () => {
       if (bgDisconnectTimerRef.current) {
@@ -1124,15 +1279,12 @@ export default function App() {
 
     const handleVisibilityChange = () => {
       if (document.hidden) {
-        saveStripsNow(stripsRef.current);
-        if (isScanningRef.current) {
-          return;
-        }
+        saveStripsToStorage(stripsRef.current);
+        if (isScanningRef.current) return;
         cancelPendingDispatches();
         spectrumHueRef.current.clear();
         spectrumLastRgbRef.current.clear();
         clearBgDisconnectTimer();
-        // Release GATT only if app stays in background (avoids breaking transient dialogs/switches)
         bgDisconnectTimerRef.current = window.setTimeout(() => {
           bgDisconnectTimerRef.current = null;
           if (!document.hidden || isScanningRef.current) return;
@@ -1153,7 +1305,7 @@ export default function App() {
 
     const handlePageHide = () => {
       clearBgDisconnectTimer();
-      saveStripsNow(stripsRef.current);
+      saveStripsToStorage(stripsRef.current);
       cancelPendingDispatches();
       spectrumHueRef.current.clear();
       spectrumLastRgbRef.current.clear();
@@ -1167,7 +1319,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('pagehide', handlePageHide);
     };
-  }, [cancelPendingDispatches, saveStripsNow]);
+  }, [cancelPendingDispatches]);
 
   const handleReconnectStrip = async (strip: LedStrip) => {
     if (strip.connectionType !== 'ble') return;
@@ -1185,24 +1337,29 @@ export default function App() {
           setStrips((prev) =>
             prev.map((s) => (s.id === disconnectedId ? { ...s, connected: false } : s)),
           );
-          showNotice(`Лента «${strip.name}» отключена.`);
+          showNotice(
+            t(`Лента «${strip.name}» отключена.`, `Strip "${strip.name}" disconnected.`),
+          );
         },
       );
-      setStrips((prev) =>
-        prev.map((s) =>
-          s.id === strip.id
-            ? {
-                ...s,
-                connected: true,
-                bleDeviceId: res.bleDeviceId,
-                bleDeviceName: res.bleDeviceName,
-                serviceUuid: res.serviceUuid,
-                characteristicUuid: res.characteristicUuid,
-              }
-            : s,
-        ),
+      const updatedStrip: LedStrip = {
+        ...strip,
+        connected: true,
+        bleDeviceId: res.bleDeviceId,
+        bleDeviceName: res.bleDeviceName,
+        serviceUuid: res.serviceUuid,
+        characteristicUuid: res.characteristicUuid,
+      };
+      setStrips((prev) => prev.map((s) => (s.id === strip.id ? updatedStrip : s)));
+      restoreStripAfterConnect(updatedStrip);
+      showNotice(
+        updatedStrip.autoRestoreOnConnect !== false
+          ? t(
+              `Подключено: ${strip.name} — режим восстановлен`,
+              `Connected: ${strip.name} — mode restored`,
+            )
+          : t(`Подключено: ${strip.name}`, `Connected: ${strip.name}`),
       );
-      showNotice(`Подключено: ${strip.name}`);
     } catch (err) {
       const msg = formatBluetoothError(err);
       if (msg) showNotice(msg);
@@ -1218,10 +1375,16 @@ export default function App() {
     if (target?.connectionType === 'ble') disconnectBleStrip(id);
     setStrips((prev) => {
       const next = prev.filter((s) => s.id !== id);
+      if (loadLastStripId() === id) {
+        saveLastStripId(next[0]?.id ?? null);
+      }
       if (next.length === 0) setActiveTab('devices');
       return next;
     });
     if (settingsStripId === id) setSettingsStripId(null);
+    if (target) {
+      showNotice(t(`Удалена лента «${target.name}»`, `Removed strip "${target.name}"`));
+    }
   };
 
   const handleTestIdealCommand = async (strip: LedStrip, variant: IdealTestVariant) => {
@@ -1236,9 +1399,9 @@ export default function App() {
       const pkt =
         mode === 'light'
           ? encodeIdealLightCommand(25)
-          : encodeColor('ideal-t2', strip.color, 25, mode);
+          : encodeColor('ideal-t2', strip.color, 25, mode, strip.rgbOrder);
       await dispatchToStrips([{ ...strip, protocol: 'ideal-t2', idealBrightnessMode: mode }], () => pkt);
-      showNotice(`Тест яркости 25%: ${pkt.commandLabel}`);
+      showNotice(t(`Тест яркости 25%: ${pkt.commandLabel}`, `25% brightness test: ${pkt.commandLabel}`));
       return;
     }
 
@@ -1255,14 +1418,14 @@ export default function App() {
           );
         }, 120);
       }
-      showNotice(`Тест эффекта: ${pkt.commandLabel}`);
+      showNotice(t(`Тест эффекта: ${pkt.commandLabel}`, `Effect test: ${pkt.commandLabel}`));
       return;
     }
 
     const protocol: ProtocolId = variant.startsWith('t1') ? 'ideal-t1' : 'ideal-t2';
     const pkt = variant.endsWith('-on')
       ? encodePower(protocol, true)
-      : encodeColor(protocol, { r: 255, g: 0, b: 0 }, strip.brightness, strip.idealBrightnessMode);
+      : encodeColor(protocol, { r: 255, g: 0, b: 0 }, strip.brightness, strip.idealBrightnessMode, strip.rgbOrder);
     await dispatchToStrips([{ ...strip, protocol }], () => pkt);
     if (variant === 't1-red') {
       if (restoreLightTimerRef.current) window.clearTimeout(restoreLightTimerRef.current);
@@ -1272,7 +1435,7 @@ export default function App() {
         );
       }, 120);
     }
-    showNotice(`Тест отправлен: ${pkt.commandLabel}`);
+    showNotice(t(`Тест отправлен: ${pkt.commandLabel}`, `Test sent: ${pkt.commandLabel}`));
   };
 
   const handleApplyScene = (scene: LedScene) => {
@@ -1280,7 +1443,9 @@ export default function App() {
     if (targets.length === 0) {
       targets = stripsRef.current;
       if (targets.length === 0) {
-        showNotice('Сначала найдите и добавьте хотя бы одну ленту');
+        showNotice(
+          t('Сначала найдите и добавьте хотя бы одну ленту', 'Scan and add at least one strip first'),
+        );
         setActiveTab('devices');
         return;
       }
@@ -1299,6 +1464,8 @@ export default function App() {
               speed: scene.speed,
               rainbowDirection: scene.rainbowDirection ?? s.rainbowDirection,
               idealRainbowMultCode: scene.idealRainbowMultCode ?? s.idealRainbowMultCode,
+              magicModeSubtype: scene.magicModeSubtype ?? s.magicModeSubtype,
+              magicEffectCode: scene.magicEffectCode ?? s.magicEffectCode,
             }
           : s,
       ),
@@ -1306,7 +1473,7 @@ export default function App() {
 
     void dispatchToStrips(targets, (s) =>
       scene.effect === 'static'
-        ? encodeColor(s.protocol, scene.color, scene.brightness, s.idealBrightnessMode)
+        ? encodeColor(s.protocol, scene.color, scene.brightness, s.idealBrightnessMode, s.rgbOrder)
         : encodeEffect(
             s.protocol,
             scene.effect,
@@ -1317,12 +1484,13 @@ export default function App() {
             {
               rainbowDirection: scene.rainbowDirection ?? s.rainbowDirection,
               idealRainbowMultCode: scene.idealRainbowMultCode ?? s.idealRainbowMultCode,
-              magicModeSubtype: s.magicModeSubtype,
-              magicEffectCode: s.magicEffectCode,
+              magicModeSubtype: scene.magicModeSubtype ?? s.magicModeSubtype,
+              magicEffectCode: scene.magicEffectCode ?? s.magicEffectCode,
+              rgbOrder: s.rgbOrder,
             },
           ),
     );
-    // Lotus/Magic/ideal-t1 carry speed in a separate packet from effect code
+
     if (scene.effect !== 'static' && scene.effect !== 'spectrum-flow') {
       const needSpeed = targets.filter(
         (s) => s.protocol === 'lotus' || s.protocol === 'magic' || s.protocol === 'ideal-t1',
@@ -1340,7 +1508,15 @@ export default function App() {
       }
     }
     scheduleRestoreState(targets, scene.color, scene.brightness, true);
-    showNotice(`Сцена «${scene.name}» применена (${targets.length})`);
+    const locScene = scene.isPreset ? PRESET_SCENE_TEXT[scene.id] : undefined;
+    const displayName = locScene ? (lang === 'en' ? locScene.nameEn : locScene.nameRu) : scene.name;
+    showNotice(
+      t(
+        `Сцена «${displayName}» применена (${targets.length})`,
+        `Scene "${displayName}" applied (${targets.length})`,
+      ),
+    );
+    tapHaptic(10);
     setActiveTab('control');
   };
 
@@ -1355,14 +1531,61 @@ export default function App() {
       speed: activeSpeed,
       rainbowDirection: activeEffect === 'rainbow-wave' ? activeRainbowDirection : undefined,
       idealRainbowMultCode: activeEffect === 'rainbow-wave' ? activeRainbowMultCode : undefined,
+      magicModeSubtype: activeEffect === 'rainbow-wave' ? activeMagicSubtype : undefined,
+      magicEffectCode: activeEffect === 'rainbow-wave' ? activeMagicEffectCode : undefined,
       isPreset: false,
     };
     setScenes((prev) => [...prev, newScene]);
-    showNotice(`Сцена «${name}» сохранена`);
+    showNotice(t(`Сцена «${name}» сохранена`, `Scene "${name}" saved`));
+  };
+
+  const handleUpdateScene = (
+    id: string,
+    name: string,
+    description: string,
+    overwriteLight: boolean,
+  ) => {
+    setScenes((prev) =>
+      prev.map((s) => {
+        if (s.id !== id || s.isPreset) return s;
+        return {
+          ...s,
+          name: name.trim() || s.name,
+          description: description.trim() || s.description,
+          ...(overwriteLight
+            ? {
+                color: activeColor,
+                brightness: activeBrightness,
+                effect: activeEffect,
+                speed: activeSpeed,
+                rainbowDirection:
+                  activeEffect === 'rainbow-wave' ? activeRainbowDirection : undefined,
+                idealRainbowMultCode:
+                  activeEffect === 'rainbow-wave' ? activeRainbowMultCode : undefined,
+                magicModeSubtype: activeEffect === 'rainbow-wave' ? activeMagicSubtype : undefined,
+                magicEffectCode:
+                  activeEffect === 'rainbow-wave' ? activeMagicEffectCode : undefined,
+              }
+            : {}),
+        };
+      }),
+    );
+    showNotice(
+      overwriteLight
+        ? t(`Сцена «${name}» обновлена с текущим светом`, `Scene "${name}" updated with current light`)
+        : t(`Сцена «${name}» обновлена`, `Scene "${name}" updated`),
+    );
+  };
+
+  const handleTogglePinScene = (id: string) => {
+    setPinnedSceneIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
   };
 
   const handleDeleteScene = (id: string) => {
     setScenes((prev) => prev.filter((s) => s.id !== id));
+    setPinnedSceneIds((prev) => prev.filter((item) => item !== id));
   };
 
   // --- Schedules ---
@@ -1380,8 +1603,46 @@ export default function App() {
           prev.map((s) => (targets.some((t) => t.id === s.id) ? { ...s, power: false } : s)),
         );
         void dispatchToStrips(targets, (s) => encodePower(s.protocol, false));
-        showNotice(`Расписание «${item.name}»: выключено (${targets.length})`);
+        showNotice(
+          langRef.current === 'en'
+            ? `Schedule "${item.name}": turned off (${targets.length})`
+            : `Расписание «${item.name}»: выключено (${targets.length})`,
+        );
       } else {
+        const linkedScene = item.sceneId
+          ? scenesRef.current.find((sc) => sc.id === item.sceneId)
+          : undefined;
+
+        if (linkedScene) {
+          const updatedTargets = targets.map((s) => ({
+            ...s,
+            power: true,
+            color: linkedScene.color,
+            brightness: linkedScene.brightness,
+            effect: linkedScene.effect,
+            speed: linkedScene.speed,
+            rainbowDirection: linkedScene.rainbowDirection ?? s.rainbowDirection,
+            idealRainbowMultCode: linkedScene.idealRainbowMultCode ?? s.idealRainbowMultCode,
+            magicModeSubtype: linkedScene.magicModeSubtype ?? s.magicModeSubtype,
+            magicEffectCode: linkedScene.magicEffectCode ?? s.magicEffectCode,
+          }));
+          setStrips((prev) => prev.map((s) => updatedTargets.find((t) => t.id === s.id) ?? s));
+          void dispatchToStrips(updatedTargets, (s) => encodePower(s.protocol, true));
+          scheduleRestoreState(updatedTargets, linkedScene.color, linkedScene.brightness, false);
+          const locSc = linkedScene.isPreset ? PRESET_SCENE_TEXT[linkedScene.id] : undefined;
+          const scName = locSc
+            ? langRef.current === 'en'
+              ? locSc.nameEn
+              : locSc.nameRu
+            : linkedScene.name;
+          showNotice(
+            langRef.current === 'en'
+              ? `Schedule "${item.name}": scene "${scName}" (${targets.length})`
+              : `Расписание «${item.name}»: сцена «${scName}» (${targets.length})`,
+          );
+          return;
+        }
+
         const nextBrt = item.brightness;
         const nextColor = item.color;
         const updatedTargets = targets.map((s) => ({
@@ -1391,18 +1652,19 @@ export default function App() {
           color: nextColor ?? s.color,
           effect: item.effect ?? s.effect,
         }));
-        setStrips((prev) =>
-          prev.map((s) => updatedTargets.find((t) => t.id === s.id) ?? s),
-        );
+        setStrips((prev) => prev.map((s) => updatedTargets.find((t) => t.id === s.id) ?? s));
         void dispatchToStrips(updatedTargets, (s) => encodePower(s.protocol, true));
         scheduleRestoreState(updatedTargets, nextColor, nextBrt, false);
-        showNotice(`Расписание «${item.name}»: включено (${targets.length})`);
+        showNotice(
+          langRef.current === 'en'
+            ? `Schedule "${item.name}": turned on (${targets.length})`
+            : `Расписание «${item.name}»: включено (${targets.length})`,
+        );
       }
     },
     [dispatchToStrips, scheduleRestoreState, showNotice],
   );
 
-  // Live scheduler loop checking every 10 seconds
   useEffect(() => {
     const check = () => {
       const now = new Date();
@@ -1438,12 +1700,23 @@ export default function App() {
   const handleSyncAllClocks = useCallback(async () => {
     const all = stripsRef.current.filter((s) => supportsHardwareClock(s.protocol));
     if (all.length === 0) {
-      showNotice('Нет лент с поддержкой синхронизации встроенных часов');
+      showNotice(
+        langRef.current === 'en'
+          ? 'No strips support hardware clock sync'
+          : 'Нет лент с поддержкой синхронизации встроенных часов',
+      );
       return;
     }
     const now = new Date();
     await dispatchToStrips(all, (s) => encodeSyncClock(s.protocol, now)!);
-    showNotice(`Время синхронизировано (${all.length}): ${now.toLocaleTimeString('ru-RU', { hour12: false })}`);
+    const timeStr = now.toLocaleTimeString(langRef.current === 'en' ? 'en-GB' : 'ru-RU', {
+      hour12: false,
+    });
+    showNotice(
+      langRef.current === 'en'
+        ? `Clock synced (${all.length}): ${timeStr}`
+        : `Время синхронизировано (${all.length}): ${timeStr}`,
+    );
   }, [dispatchToStrips, showNotice]);
 
   const handlePushScheduleToHardware = useCallback(
@@ -1454,7 +1727,11 @@ export default function App() {
       ).filter((s) => supportsHardwareSchedule(s.protocol));
 
       if (targets.length === 0) {
-        showNotice('Для этого протокола расписание работает только через браузер');
+        showNotice(
+          langRef.current === 'en'
+            ? 'For this protocol, schedules run while SvetoPult is open'
+            : 'Для этого протокола расписание работает, пока открыт СветоПульт',
+        );
         return;
       }
 
@@ -1462,7 +1739,6 @@ export default function App() {
       const hour = Number(hhStr) || 0;
       const minute = Number(mmStr) || 0;
 
-      // Sync controller clock first so the schedule fires at the exact real time
       const now = new Date();
       await dispatchToStrips(targets, (s) => encodeSyncClock(s.protocol, now)!);
       await dispatchToStrips(targets, (s) =>
@@ -1474,7 +1750,11 @@ export default function App() {
           enabled: item.enabled,
         })!,
       );
-      showNotice(`Расписание «${item.name}» записано в память (${targets.length})`);
+      showNotice(
+        langRef.current === 'en'
+          ? `Schedule "${item.name}" saved to hardware (${targets.length})`
+          : `Расписание «${item.name}» записано в память (${targets.length})`,
+      );
     },
     [dispatchToStrips, showNotice],
   );
@@ -1488,7 +1768,6 @@ export default function App() {
         next[idx] = { ...item, lastTriggeredKey: undefined };
         return next;
       });
-      // Immediately push updated schedule to hardware memory (0x83 + 0x82)
       void handlePushScheduleToHardware(item);
     },
     [handlePushScheduleToHardware],
@@ -1510,13 +1789,13 @@ export default function App() {
       initialBrightnessMap,
     });
     setRemainingSeconds(totalSeconds);
-    showNotice(`Таймер сна запущен на ${minutes} мин`);
+    showNotice(t(`Таймер сна запущен на ${minutes} мин`, `Sleep timer set for ${minutes} min`));
   };
 
   const handleCancelSleepTimer = () => {
     setSleepTimer(null);
     setRemainingSeconds(0);
-    showNotice('Таймер сна отменён');
+    showNotice(t('Таймер сна отменён', 'Sleep timer cancelled'));
   };
 
   useEffect(() => {
@@ -1552,6 +1831,7 @@ export default function App() {
             Math.max(1, Math.round(base * factor)),
             s.color,
             s.idealBrightnessMode,
+            s.rgbOrder,
           );
         });
       }
@@ -1562,12 +1842,120 @@ export default function App() {
           prev.map((s) => (targets.some((t) => t.id === s.id) ? { ...s, power: false } : s)),
         );
         void dispatchToStrips(targets, (s) => encodePower(s.protocol, false));
-        showNotice('Таймер сна: ленты выключены');
+        showNotice(
+          langRef.current === 'en'
+            ? 'Sleep timer: strips turned off'
+            : 'Таймер сна: ленты выключены',
+        );
       }
     }, 1000);
 
     return () => window.clearInterval(id);
   }, [sleepTimer, dispatchToStrips, showNotice]);
+
+  // --- Gentle Sunrise Wake-up ---
+  const handleStartSunrise = (
+    minutes: number,
+    targetBrightness: number,
+    useWarmPreset: boolean,
+    targetIds: string[],
+  ) => {
+    const totalSeconds = Math.max(60, Math.round(minutes * 60));
+    const safeTargetBrt = Math.max(20, Math.min(100, Math.round(targetBrightness)));
+    const startColor: RGB = useWarmPreset ? { r: 255, g: 68, b: 12 } : activeColor;
+    const targetColor: RGB = useWarmPreset ? { r: 255, g: 224, b: 178 } : activeColor;
+    const all = stripsRef.current;
+    const targets = (targetIds.length === 0 ? all : all.filter((s) => targetIds.includes(s.id))).filter(
+      (s) => s.connectionType === 'virtual' || s.connected,
+    );
+
+    if (targets.length > 0) {
+      setStrips((prev) =>
+        prev.map((s) =>
+          targets.some((t) => t.id === s.id)
+            ? { ...s, power: true, color: startColor, brightness: 5, effect: 'static' }
+            : s,
+        ),
+      );
+      void dispatchToStrips(targets, (s) =>
+        encodeColor(s.protocol, startColor, 5, s.idealBrightnessMode, s.rgbOrder),
+      );
+    }
+
+    setSunrise({
+      active: true,
+      endsAt: Date.now() + totalSeconds * 1000,
+      totalSeconds,
+      targetBrightness: safeTargetBrt,
+      targetColor,
+      useWarmPreset,
+      targetIds,
+    });
+    setSunriseRemainingSeconds(totalSeconds);
+    showNotice(t(`Рассвет запущен на ${minutes} мин`, `Sunrise started for ${minutes} min`));
+  };
+
+  const handleCancelSunrise = () => {
+    setSunrise(null);
+    setSunriseRemainingSeconds(0);
+    showNotice(t('Рассвет остановлен', 'Sunrise stopped'));
+  };
+
+  useEffect(() => {
+    if (!sunrise?.active) return;
+
+    const lastStepRef = { value: -1 };
+    const startWarm: RGB = { r: 255, g: 68, b: 12 };
+
+    const id = window.setInterval(() => {
+      const rem = Math.max(0, Math.ceil((sunrise.endsAt - Date.now()) / 1000));
+      setSunriseRemainingSeconds(rem);
+
+      if (document.hidden) return;
+      const all = stripsRef.current;
+      const targets = (
+        sunrise.targetIds.length === 0
+          ? all
+          : all.filter((s) => sunrise.targetIds.includes(s.id))
+      ).filter((s) => s.connectionType === 'virtual' || s.connected);
+
+      const progress = Math.min(1, Math.max(0, 1 - rem / Math.max(1, sunrise.totalSeconds)));
+      const bucket = Math.floor(progress * 100);
+      const shouldPush = rem <= 0 || (rem % 10 === 0 && lastStepRef.value !== bucket);
+
+      if (shouldPush && targets.length > 0) {
+        lastStepRef.value = bucket;
+        const nextBrt = Math.round(5 + (sunrise.targetBrightness - 5) * progress);
+        const nextColor: RGB = sunrise.useWarmPreset
+          ? {
+              r: Math.round(startWarm.r + (sunrise.targetColor.r - startWarm.r) * progress),
+              g: Math.round(startWarm.g + (sunrise.targetColor.g - startWarm.g) * progress),
+              b: Math.round(startWarm.b + (sunrise.targetColor.b - startWarm.b) * progress),
+            }
+          : sunrise.targetColor;
+
+        setStrips((prev) =>
+          prev.map((s) =>
+            targets.some((t) => t.id === s.id)
+              ? { ...s, power: true, color: nextColor, brightness: nextBrt, effect: 'static' }
+              : s,
+          ),
+        );
+        void dispatchToStrips(targets, (s) =>
+          encodeColor(s.protocol, nextColor, nextBrt, s.idealBrightnessMode, s.rgbOrder),
+        );
+      }
+
+      if (rem <= 0) {
+        setSunrise(null);
+        showNotice(
+          langRef.current === 'en' ? 'Sunrise completed' : 'Плавный рассвет завершён',
+        );
+      }
+    }, 1000);
+
+    return () => window.clearInterval(id);
+  }, [sunrise, dispatchToStrips, showNotice]);
 
   // --- Copy single strip settings to all strips ---
   const handleCopyToAllStrips = () => {
@@ -1591,7 +1979,7 @@ export default function App() {
       !source.power
         ? encodePower(s.protocol, false)
         : source.effect === 'static'
-          ? encodeColor(s.protocol, source.color, source.brightness, s.idealBrightnessMode)
+          ? encodeColor(s.protocol, source.color, source.brightness, s.idealBrightnessMode, s.rgbOrder)
           : encodeEffect(
               s.protocol,
               source.effect,
@@ -1604,13 +1992,19 @@ export default function App() {
                 idealRainbowMultCode: source.idealRainbowMultCode,
                 magicModeSubtype: source.magicModeSubtype,
                 magicEffectCode: source.magicEffectCode,
+                rgbOrder: s.rgbOrder,
               },
             ),
     );
     if (source.power) {
       scheduleRestoreState(stripsRef.current, source.color, source.brightness, true);
     }
-    showNotice(`Настройки скопированы на все ленты (${strips.length})`);
+    showNotice(
+      t(
+        `Настройки скопированы на все ленты (${strips.length})`,
+        `Settings copied to all strips (${strips.length})`,
+      ),
+    );
   };
 
   // --- Favorite Colors ---
@@ -1619,11 +2013,11 @@ export default function App() {
       (c) => c.r === activeColor.r && c.g === activeColor.g && c.b === activeColor.b,
     );
     if (exists) {
-      showNotice('Этот цвет уже в избранном');
+      showNotice(t('Этот цвет уже в избранном', 'This color is already saved'));
       return;
     }
     setFavoriteColors((prev) => [activeColor, ...prev].slice(0, 12));
-    showNotice('Цвет сохранён в избранное');
+    showNotice(t('Цвет сохранён в избранное', 'Color saved to favorites'));
   };
 
   const handleRemoveFavoriteColor = (idx: number) => {
@@ -1641,19 +2035,19 @@ export default function App() {
         ),
       );
       void dispatchToStrips(targets, (s) =>
-        encodeColor(s.protocol, rgb, brightness, s.idealBrightnessMode),
+        encodeColor(s.protocol, rgb, brightness, s.idealBrightnessMode, s.rgbOrder),
       );
     },
     [dispatchToStrips],
   );
 
-  // --- JSON Settings File Export / Import ---
+  // --- JSON Settings File Export / Import (v3, backward compatible with v1/v2) ---
   const handleExportBackup = () => {
     const payload = {
-      version: 2,
+      version: 3,
       exportedAt: new Date().toISOString(),
       rainbowWavePreset: {
-        name: 'Волна радуги',
+        name: langRef.current === 'en' ? 'Rainbow Wave' : 'Волна радуги',
         brightness: activeBrightness,
         speed: activeSpeed,
         direction: activeRainbowDirection,
@@ -1668,8 +2062,10 @@ export default function App() {
         connected: s.connectionType === 'virtual',
       })),
       customScenes: scenes.filter((s) => !s.isPreset),
+      pinnedSceneIds,
       schedules,
       favoriteColors,
+      effectBookmarks,
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -1678,7 +2074,12 @@ export default function App() {
     a.download = `svetopult-settings-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    showNotice('Файл настроек скачан (svetopult-settings.json)');
+    showNotice(
+      t(
+        'Файл настроек скачан (svetopult-settings.json)',
+        'Settings backup downloaded (svetopult-settings.json)',
+      ),
+    );
   };
 
   const handleImportBackup = (file: File) => {
@@ -1688,51 +2089,36 @@ export default function App() {
         const data = JSON.parse(String(reader.result ?? '{}')) as {
           strips?: LedStrip[];
           customScenes?: LedScene[];
+          pinnedSceneIds?: string[];
           schedules?: ScheduleItem[];
           favoriteColors?: RGB[];
-          rainbowWavePreset?: {
-            brightness?: number;
-            speed?: number;
-            direction?: RainbowDirection;
-            idealRainbowMultCode?: number;
-          };
+          effectBookmarks?: EffectBookmark[];
         };
         if (Array.isArray(data.strips)) {
           const sanitized: LedStrip[] = data.strips.map((s) => {
             const liveConn = stripsRef.current.find((cur) => cur.id === s.id);
-            return {
-              ...s,
-              effect: s.effect === 'spectrum-flow' ? 'static' : s.effect,
-              idealMultMode: s.idealMultMode === 'palette' ? 'palette' : 'short',
-              rainbowDirection: s.rainbowDirection === 'rtl' ? 'rtl' : 'ltr',
-              idealRainbowMultCode:
-                typeof s.idealRainbowMultCode === 'number'
-                  ? Math.min(9, Math.max(0, Math.round(s.idealRainbowMultCode)))
-                  : 9,
-              magicModeSubtype: s.magicModeSubtype === 6 ? 6 : 3,
-              magicEffectCode:
-                typeof s.magicEffectCode === 'number'
-                  ? Math.min(255, Math.max(0, Math.round(s.magicEffectCode)))
-                  : 0x8a,
-              connected:
-                s.connectionType === 'ble' ? Boolean(liveConn?.connected) : s.connected,
-            };
+            return sanitizeStrip(s, {
+              preserveLiveConnection: true,
+              liveConnected: liveConn?.connected,
+            });
           });
           setStrips(sanitized);
-          saveStripsNow(sanitized);
-          // Immediately push imported preset if a BLE strip is currently connected
-          const connectedNow = sanitized.filter((s) => s.selected && s.connectionType === 'ble' && s.connected);
+          saveStripsToStorage(sanitized);
+          const connectedNow = sanitized.filter(
+            (s) => s.selected && s.connectionType === 'ble' && s.connected,
+          );
           if (connectedNow.length > 0) {
             void dispatchToStrips(connectedNow, (s) =>
               !s.power
                 ? encodePower(s.protocol, false)
                 : s.effect === 'static'
-                  ? encodeColor(s.protocol, s.color, s.brightness, s.idealBrightnessMode)
+                  ? encodeColor(s.protocol, s.color, s.brightness, s.idealBrightnessMode, s.rgbOrder)
                   : encodeEffect(s.protocol, s.effect, s.color, s.brightness, s.speed, s.idealBrightnessMode, {
                       rainbowDirection: s.rainbowDirection,
                       idealRainbowMultCode: s.idealRainbowMultCode,
                       magicModeSubtype: s.magicModeSubtype,
                       magicEffectCode: s.magicEffectCode,
+                      rgbOrder: s.rgbOrder,
                     }),
             );
             scheduleRestoreState(connectedNow, undefined, undefined, true);
@@ -1741,31 +2127,155 @@ export default function App() {
         if (Array.isArray(data.customScenes)) {
           setScenes([...DEFAULT_SCENES, ...data.customScenes.filter((s) => !s.isPreset)]);
         }
+        if (Array.isArray(data.pinnedSceneIds)) {
+          setPinnedSceneIds(data.pinnedSceneIds.filter((id): id is string => typeof id === 'string'));
+        }
         if (Array.isArray(data.schedules)) setSchedules(data.schedules);
         if (Array.isArray(data.favoriteColors)) setFavoriteColors(data.favoriteColors);
-        showNotice('Файл настроек загружен и сохранён');
+        if (Array.isArray(data.effectBookmarks)) setEffectBookmarks(data.effectBookmarks);
+        showNotice(
+          t('Файл настроек загружен и сохранён', 'Settings file imported and saved'),
+        );
       } catch {
-        showNotice('Не удалось прочитать файл настроек');
+        showNotice(t('Не удалось прочитать файл настроек', 'Failed to read settings file'));
       }
     };
     reader.readAsText(file);
   };
 
+  // --- Presets & Bookmarks only Export / Import ---
+  const handleExportPresets = () => {
+    const payload = {
+      type: 'svetopult-presets',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      customScenes: scenes.filter((s) => !s.isPreset),
+      pinnedSceneIds,
+      effectBookmarks,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `svetopult-presets-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showNotice(
+      t('Пресеты и закладки скачаны (JSON)', 'Presets and bookmarks downloaded (JSON)'),
+    );
+  };
+
+  const handleImportPresets = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(String(reader.result ?? '{}')) as {
+          customScenes?: LedScene[];
+          pinnedSceneIds?: string[];
+          effectBookmarks?: EffectBookmark[];
+        };
+        if (Array.isArray(data.customScenes)) {
+          setScenes((prev) => {
+            const existingIds = new Set(prev.map((s) => s.id));
+            const merged = [...prev];
+            for (const sc of data.customScenes!) {
+              if (!sc.isPreset && !existingIds.has(sc.id)) merged.push(sc);
+            }
+            return merged;
+          });
+        }
+        if (Array.isArray(data.effectBookmarks)) {
+          setEffectBookmarks((prev) => {
+            const existingIds = new Set(prev.map((b) => b.id));
+            const merged = [...data.effectBookmarks!.filter((b) => !existingIds.has(b.id)), ...prev];
+            return merged.slice(0, 30);
+          });
+        }
+        if (Array.isArray(data.pinnedSceneIds)) {
+          setPinnedSceneIds((prev) =>
+            Array.from(new Set([...prev, ...data.pinnedSceneIds!.filter((id): id is string => typeof id === 'string')])),
+          );
+        }
+        showNotice(t('Пресеты и закладки импортированы', 'Presets and bookmarks imported'));
+      } catch {
+        showNotice(t('Не удалось прочитать файл пресетов', 'Failed to read presets file'));
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  // --- Desktop keyboard shortcuts (Space power, Arrows brightness, 1-5 pinned scenes) ---
+  const keyActionsRef = useRef({
+    togglePower: () => handleMasterPower(!anySelectedOn),
+    stepBrightness: (delta: number) =>
+      handleBrightnessChange(Math.max(1, Math.min(100, activeBrightness + delta))),
+    applyPinned: (index: number) => {
+      const target = pinnedScenes[index];
+      if (target) handleApplyScene(target);
+    },
+    hasSelected: selectedStrips.length > 0,
+  });
+  keyActionsRef.current = {
+    togglePower: () => handleMasterPower(!anySelectedOn),
+    stepBrightness: (delta: number) =>
+      handleBrightnessChange(Math.max(1, Math.min(100, activeBrightness + delta))),
+    applyPinned: (index: number) => {
+      const target = pinnedScenes[index];
+      if (target) handleApplyScene(target);
+    },
+    hasSelected: selectedStrips.length > 0,
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (!keyActionsRef.current.hasSelected) return;
+
+      if (e.code === 'Space') {
+        if (target?.closest('button, a, [role="button"], [role="switch"]')) return;
+        e.preventDefault();
+        keyActionsRef.current.togglePower();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        keyActionsRef.current.stepBrightness(5);
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        keyActionsRef.current.stepBrightness(-5);
+      } else if (e.key >= '1' && e.key <= '5') {
+        const idx = Number(e.key) - 1;
+        keyActionsRef.current.applyPinned(idx);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   const handleSendRawHex = async (stripId: string, bytes: Uint8Array, rawHexLabel: string) => {
     const target = strips.find((s) => s.id === stripId);
     if (!target) return;
+    const cmdLabel = t('Ручная HEX-команда', 'Manual HEX command');
 
     if (target.connectionType === 'virtual') {
       appendLog({
         stripId: target.id,
         stripName: target.name,
         protocol: target.protocol,
-        commandLabel: 'Ручная HEX-команда',
+        commandLabel: cmdLabel,
         hex: rawHexLabel,
         encrypted: false,
         delivery: 'simulated',
       });
-      showNotice(`Симуляция HEX отправлена в «${target.name}»`);
+      showNotice(
+        t(
+          `Симуляция HEX отправлена в «${target.name}»`,
+          `Simulated HEX sent to "${target.name}"`,
+        ),
+      );
       return;
     }
 
@@ -1775,43 +2285,47 @@ export default function App() {
         stripId: target.id,
         stripName: target.name,
         protocol: target.protocol,
-        commandLabel: 'Ручная HEX-команда',
+        commandLabel: cmdLabel,
         hex: rawHexLabel,
         encrypted: false,
         delivery: ok ? 'sent' : 'error',
-        errorMessage: ok ? undefined : 'Лента не подключена.',
+        errorMessage: ok ? undefined : t('Лента не подключена.', 'Strip is not connected.'),
       });
-      if (ok) showNotice(`HEX-пакет отправлен в «${target.name}»`);
+      if (ok) {
+        showNotice(
+          t(`HEX-пакет отправлен в «${target.name}»`, `HEX packet sent to "${target.name}"`),
+        );
+      }
     } catch (err) {
       appendLog({
         stripId: target.id,
         stripName: target.name,
         protocol: target.protocol,
-        commandLabel: 'Ручная HEX-команда',
+        commandLabel: cmdLabel,
         hex: rawHexLabel,
         encrypted: false,
         delivery: 'error',
-        errorMessage: formatBluetoothError(err) || 'Ошибка отправки.',
+        errorMessage: formatBluetoothError(err) || t('Ошибка отправки.', 'Send error.'),
       });
     }
   };
 
-  const liveTranslationPreview = useMemo(() => {
+  const liveTranslationPreview: LiveTranslationItem[] = useMemo(() => {
     const uniqueProtocols = Array.from(new Set(selectedStrips.map((s) => s.protocol)));
     return uniqueProtocols.map((protocol) => {
       const sample = selectedStrips.find((s) => s.protocol === protocol);
       const mode = sample?.idealBrightnessMode;
-      const pkt =
-        !anySelectedOn
-          ? encodePower(protocol, false)
-          : activeEffect !== 'static'
-            ? encodeEffect(protocol, activeEffect, activeColor, activeBrightness, activeSpeed, mode, {
-                rainbowDirection: sample?.rainbowDirection,
-                idealRainbowMultCode: sample?.idealRainbowMultCode,
-                magicModeSubtype: sample?.magicModeSubtype,
-                magicEffectCode: sample?.magicEffectCode,
-              })
-            : encodeColor(protocol, activeColor, activeBrightness, mode);
+      const pkt = !anySelectedOn
+        ? encodePower(protocol, false)
+        : activeEffect !== 'static'
+          ? encodeEffect(protocol, activeEffect, activeColor, activeBrightness, activeSpeed, mode, {
+              rainbowDirection: sample?.rainbowDirection,
+              idealRainbowMultCode: sample?.idealRainbowMultCode,
+              magicModeSubtype: sample?.magicModeSubtype,
+              magicEffectCode: sample?.magicEffectCode,
+              rgbOrder: sample?.rgbOrder,
+            })
+          : encodeColor(protocol, activeColor, activeBrightness, mode, sample?.rgbOrder);
       return {
         protocol,
         spec: PROTOCOL_SPECS[protocol],
@@ -1832,31 +2346,28 @@ export default function App() {
     activeMagicEffectCode,
   ]);
 
-  const singleSelectedBleOffline =
-    selectedStrips.length === 1 &&
-    selectedStrips[0].connectionType === 'ble' &&
-    !selectedStrips[0].connected;
+  const navItems: ReadonlyArray<{ id: Exclude<AppTab, 'control'>; label: string; Icon: typeof Layers }> = [
+    { id: 'devices', label: t('Устройства', 'Devices'), Icon: Layers },
+    { id: 'schedules', label: t('Расписание', 'Schedules'), Icon: Clock },
+    { id: 'scenes', label: t('Сцены', 'Scenes'), Icon: Sparkles },
+    { id: 'protocols', label: t('Протоколы', 'Protocols'), Icon: Cpu },
+  ];
 
   return (
     <div className="min-h-screen bg-[#0B0D12] text-[#F1F5F9] flex flex-col">
       {/* Clean 3-zone Top Bar */}
       <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#0B0D12]/90 backdrop-blur-md">
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-2.5 md:py-0 md:h-16 flex flex-wrap md:flex-nowrap items-center justify-between gap-y-2 gap-x-4 md:gap-6">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-3 md:gap-6">
           <button
             type="button"
             onClick={() => setActiveTab('devices')}
             className="text-base sm:text-lg font-bold tracking-tight text-slate-100 whitespace-nowrap shrink-0"
           >
-            СветоПульт
+            {t('СветоПульт', 'SvetoPult')}
           </button>
 
-          <nav className="order-3 md:order-2 w-full md:w-auto flex items-center justify-between md:justify-center gap-2 sm:gap-6 text-xs sm:text-sm font-medium border-t border-white/[0.06] md:border-t-0 pt-2 md:pt-0">
-            {([
-              ['devices', 'Устройства'],
-              ['schedules', 'Расписание'],
-              ['scenes', 'Сцены'],
-              ['protocols', 'Протоколы'],
-            ] as const).map(([id, label]) => {
+          <nav className="hidden md:flex items-center justify-center gap-6 text-sm font-medium">
+            {navItems.map(({ id, label }) => {
               const isActive = activeTab === id || (id === 'devices' && activeTab === 'control');
               return (
                 <button
@@ -1875,8 +2386,35 @@ export default function App() {
             })}
           </nav>
 
-          <div className="order-2 md:order-3 flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={toggleLang}
+              aria-label={t('Переключить язык на английский', 'Switch language to Russian')}
+              className="px-2.5 py-1.5 rounded-lg border border-white/[0.12] bg-white/[0.04] text-[11px] font-mono font-semibold tracking-wider text-slate-200 hover:bg-white/[0.1] hover:text-white transition-colors whitespace-nowrap shrink-0"
+            >
+              {lang === 'ru' ? 'RU' : 'EN'}
+            </button>
             <PWAInstallButton />
+            {quickReconnectTarget && !isScanning && (
+              <button
+                type="button"
+                disabled={reconnectingId === quickReconnectTarget.id}
+                onClick={() => void handleReconnectStrip(quickReconnectTarget)}
+                title={t(
+                  `Подключить «${quickReconnectTarget.name}»`,
+                  `Connect "${quickReconnectTarget.name}"`,
+                )}
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-lg text-xs font-medium border border-amber-400/35 bg-amber-500/15 text-amber-100 hover:bg-amber-500/25 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Link2 className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">
+                  {reconnectingId === quickReconnectTarget.id
+                    ? t('Связь...', 'Linking...')
+                    : t('Подключить', 'Connect')}
+                </span>
+              </button>
+            )}
             <button
               type="button"
               disabled={isScanning}
@@ -1891,14 +2429,18 @@ export default function App() {
               ) : (
                 <Bluetooth className="w-4 h-4 shrink-0" />
               )}
-              <span className="hidden sm:inline">{isScanning ? 'Поиск...' : 'Найти ленту'}</span>
-              <span className="sm:hidden">{isScanning ? 'Поиск...' : 'Поиск'}</span>
+              <span className="hidden sm:inline">
+                {isScanning ? t('Поиск...', 'Scanning...') : t('Найти ленту', 'Scan strip')}
+              </span>
+              <span className="sm:hidden">
+                {isScanning ? t('Поиск...', 'Scan...') : t('Поиск', 'Scan')}
+              </span>
             </button>
           </div>
         </div>
       </header>
 
-      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
+      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 pt-6 pb-24 sm:pt-8 md:pb-8">
         {notice && (
           <div
             role="status"
@@ -1910,7 +2452,7 @@ export default function App() {
               onClick={() => setNotice(null)}
               className="text-xs text-slate-400 hover:text-slate-200 whitespace-nowrap"
             >
-              Скрыть
+              {t('Скрыть', 'Dismiss')}
             </button>
           </div>
         )}
@@ -1921,10 +2463,17 @@ export default function App() {
             isScanning={isScanning}
             scanError={scanError}
             reconnectingId={reconnectingId}
+            autoOpenLast={autoOpenLast}
+            hapticsEnabled={hapticsEnabled}
+            onToggleAutoOpenLast={handleToggleAutoOpenLast}
+            onToggleHapticsEnabled={setHapticsEnabled}
             onScan={handleScanBle}
             onOpenStrip={handleOpenStrip}
             onOpenGroup={handleOpenGroup}
             onTogglePower={handleToggleSinglePower}
+            onToggleRoomPower={handleToggleRoomPower}
+            onRoomBrightnessChange={handleRoomBrightnessChange}
+            onTurnOffAll={handleTurnOffAll}
             onReconnect={handleReconnectStrip}
             onOpenSettings={(strip) => setSettingsStripId(strip.id)}
             onDisconnectAll={handleDisconnectAllBle}
@@ -1934,699 +2483,103 @@ export default function App() {
         )}
 
         {activeTab === 'control' && (
-          <div className="space-y-6">
-            {/* App-style back bar for single strip or group */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="flex items-center gap-3 min-w-0">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('devices')}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium text-slate-300 bg-[#12151D] border border-white/[0.08] hover:bg-[#191E2A] hover:text-white transition-colors whitespace-nowrap shrink-0"
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                  <span>Устройства</span>
-                </button>
-                <div className="min-w-0">
-                  <h1 className="text-xl font-semibold tracking-tight text-slate-100 truncate">
-                    {selectedStrips.length === 1
-                      ? selectedStrips[0].name
-                      : selectedStrips.length > 1
-                        ? `Группа (${selectedStrips.length})`
-                        : 'Лента не выбрана'}
-                  </h1>
-                  <p className="text-xs text-slate-400 truncate">
-                    {selectedStrips.length === 1
-                      ? `${PROTOCOL_SPECS[selectedStrips[0].protocol].shortName} · ${
-                          selectedStrips[0].connectionType === 'virtual'
-                            ? 'Демо'
-                            : selectedStrips[0].connected
-                              ? 'Подключено'
-                              : 'Не в сети'
-                        }`
-                      : selectedStrips.length > 1
-                        ? Array.from(
-                            new Set(selectedStrips.map((s) => PROTOCOL_SPECS[s.protocol].shortName)),
-                          ).join(' · ')
-                        : 'Отметьте нужные ленты ниже'}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {selectedStrips.length === 1 && strips.length >= 2 && (
-                  <button
-                    type="button"
-                    onClick={handleCopyToAllStrips}
-                    title="Скопировать цвет, яркость и режим на все ленты"
-                    className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl border border-white/[0.1] bg-[#12151D] text-xs font-medium text-slate-300 hover:text-white hover:bg-[#191E2A] transition-colors whitespace-nowrap"
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                    <span>На все</span>
-                  </button>
-                )}
-
-                {selectedStrips.length === 1 && (
-                  <button
-                    type="button"
-                    onClick={() => setSettingsStripId(selectedStrips[0].id)}
-                    aria-label="Настройки ленты"
-                    className="p-2.5 rounded-xl border border-white/[0.1] bg-[#12151D] text-slate-300 hover:text-white hover:bg-[#191E2A] transition-colors"
-                  >
-                    <Settings2 className="w-4 h-4" />
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  disabled={selectedStrips.length === 0}
-                  onClick={() => handleMasterPower(!anySelectedOn)}
-                  className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors whitespace-nowrap disabled:opacity-40 ${
-                    anySelectedOn
-                      ? 'bg-white/[0.12] text-slate-100 hover:bg-white/[0.18]'
-                      : 'bg-[#12151D] border border-white/[0.14] text-slate-300 hover:text-white'
-                  }`}
-                >
-                  <Power
-                    className="w-4 h-4"
-                    style={anySelectedOn ? { color: rgbCss(activeColor) } : undefined}
-                  />
-                  <span>{anySelectedOn ? 'Выключить' : 'Включить'}</span>
-                </button>
-              </div>
-            </div>
-
-            {singleSelectedBleOffline && (
-              <div className="rounded-2xl border border-amber-400/25 bg-amber-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <p className="text-sm text-amber-100">
-                  Эта лента сейчас не в сети. Подключите её по Bluetooth, чтобы команды доходили до контроллера.
-                </p>
-                <button
-                  type="button"
-                  disabled={reconnectingId === selectedStrips[0].id}
-                  onClick={() => void handleReconnectStrip(selectedStrips[0])}
-                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-amber-400 text-[#0B0D12] hover:bg-amber-300 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
-                >
-                  <Link2 className="w-3.5 h-3.5" />
-                  <span>
-                    {reconnectingId === selectedStrips[0].id ? 'Подключение...' : 'Подключить'}
-                  </span>
-                </button>
-              </div>
-            )}
-
-            {/* Quick strip switcher / group selector bar */}
-            {strips.length > 1 && (
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleToggleSelectAll}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
-                    allSelected
-                      ? 'bg-slate-100 border-slate-100 text-[#0B0D12]'
-                      : 'bg-[#12151D] border-white/[0.1] text-slate-300 hover:border-white/[0.25]'
-                  }`}
-                >
-                  Все ({strips.length})
-                </button>
-                {strips.map((strip) => (
-                  <button
-                    key={strip.id}
-                    type="button"
-                    onClick={() => handleToggleSelectStrip(strip.id)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
-                      strip.selected
-                        ? 'bg-[#1C2332] border-white/[0.25] text-slate-100'
-                        : 'bg-[#12151D] border-white/[0.08] text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {strip.selected && <Check className="w-3 h-3" />}
-                    <span>{strip.name}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {/* Live Strip Visualizer */}
-            <div className="rounded-2xl border border-white/[0.08] bg-[#12151D] p-5">
-              <StripVisualizer strips={selectedStrips} />
-            </div>
-
-            {/* 2-Column Main Controls */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-              <div className="lg:col-span-6 rounded-2xl border border-white/[0.08] bg-[#12151D] p-5 sm:p-6 flex flex-col justify-between gap-6">
-                <div className="flex items-center justify-between gap-4">
-                  <h2 className="text-sm font-semibold text-slate-200">Цвет свечения</h2>
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="w-4 h-4 rounded-full border border-white/25"
-                      style={{ backgroundColor: rgbCss(activeColor) }}
-                    />
-                    <input
-                      type="text"
-                      value={hexDraft}
-                      onChange={(e) => handleHexCommit(e.target.value)}
-                      aria-label="HEX код цвета"
-                      className="w-[82px] bg-[#0B0D12] border border-white/[0.1] rounded-md px-2 py-1 font-mono text-xs text-slate-200 tabular-nums focus:border-white/30 focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                <ColorWheel
-                  color={activeColor}
-                  brightness={activeBrightness}
-                  power={anySelectedOn}
-                  onChange={handleColorChange}
-                  size={252}
-                />
-
-                <div className="space-y-4">
-                  <div className="grid grid-cols-8 gap-2">
-                    {COLOR_SWATCHES.map((swatch) => {
-                      const isActive =
-                        swatch.rgb.r === activeColor.r &&
-                        swatch.rgb.g === activeColor.g &&
-                        swatch.rgb.b === activeColor.b &&
-                        activeEffect === 'static';
-                      return (
-                        <button
-                          key={swatch.name}
-                          type="button"
-                          title={swatch.name}
-                          aria-label={swatch.name}
-                          disabled={selectedStrips.length === 0}
-                          onClick={() => handleColorChange(swatch.rgb)}
-                          className={`aspect-square rounded-full transition-transform hover:scale-110 ${
-                            isActive ? 'ring-2 ring-white ring-offset-2 ring-offset-[#12151D]' : ''
-                          }`}
-                          style={{ backgroundColor: rgbCss(swatch.rgb) }}
-                        />
-                      );
-                    })}
-                  </div>
-
-                  <div className="grid grid-cols-4 gap-2">
-                    {WHITE_PRESETS.map((wp) => (
-                      <button
-                        key={wp.kelvin}
-                        type="button"
-                        disabled={selectedStrips.length === 0}
-                        onClick={() => handleColorChange(wp.rgb)}
-                        className="rounded-lg border border-white/[0.08] bg-[#0B0D12] px-2 py-2 text-center hover:border-white/[0.2] transition-colors disabled:opacity-40"
-                      >
-                        <div
-                          className="mx-auto mb-1.5 h-1.5 w-8 rounded-full"
-                          style={{ backgroundColor: rgbCss(wp.rgb) }}
-                        />
-                        <div className="text-[11px] font-medium text-slate-200">{wp.label}</div>
-                        <div className="text-[10px] font-mono tabular-nums text-slate-500">
-                          {wp.kelvin}
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Saved favorite colors */}
-                  <div className="pt-2 border-t border-white/[0.06] space-y-2">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-slate-500">Избранные цвета</span>
-                      <button
-                        type="button"
-                        onClick={handleSaveFavoriteColor}
-                        className="inline-flex items-center gap-1 text-slate-300 hover:text-white transition-colors"
-                      >
-                        <Plus className="w-3 h-3" />
-                        <span>Сохранить текущий</span>
-                      </button>
-                    </div>
-                    {favoriteColors.length > 0 && (
-                      <div className="flex flex-wrap gap-2">
-                        {favoriteColors.map((fav, idx) => (
-                          <div key={`${fav.r}-${fav.g}-${fav.b}-${idx}`} className="relative group">
-                            <button
-                              type="button"
-                              onClick={() => handleColorChange(fav)}
-                              aria-label={`Применить избранный цвет RGB(${fav.r}, ${fav.g}, ${fav.b})`}
-                              className="w-7 h-7 rounded-full border border-white/20 hover:scale-110 transition-transform"
-                              style={{ backgroundColor: rgbCss(fav) }}
-                            />
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveFavoriteColor(idx)}
-                              aria-label="Удалить из избранного"
-                              className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-[#0B0D12] border border-white/25 text-slate-300 hidden group-hover:flex items-center justify-center"
-                            >
-                              <X className="w-2.5 h-2.5" />
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="lg:col-span-6 flex flex-col gap-6">
-                <div className="rounded-2xl border border-white/[0.08] bg-[#12151D] p-5 sm:p-6 space-y-6">
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between text-sm">
-                      <label htmlFor="brightness-range" className="inline-flex items-center gap-2 font-semibold text-slate-200">
-                        <Sun className="w-4 h-4 text-slate-400" />
-                        <span>Яркость</span>
-                      </label>
-                      <span className="font-mono text-sm tabular-nums text-slate-100">
-                        {activeBrightness}%
-                      </span>
-                    </div>
-                    <input
-                      id="brightness-range"
-                      type="range"
-                      min={1}
-                      max={100}
-                      value={activeBrightness}
-                      disabled={selectedStrips.length === 0}
-                      onChange={(e) => handleBrightnessChange(Number(e.target.value))}
-                      className="studio-slider w-full disabled:opacity-40"
-                      style={{
-                        background: `linear-gradient(90deg, #1E2430 0%, ${rgbCss(activeColor)} ${activeBrightness}%, #1E2430 ${activeBrightness}%)`,
-                      }}
-                    />
-                  </div>
-
-                  <div className="space-y-3 pt-4 border-t border-white/[0.06]">
-                    <div className="inline-flex items-center gap-2 text-sm font-semibold text-slate-200">
-                      <Sparkles className="w-4 h-4 text-slate-400" />
-                      <span>Режимы свечения</span>
-                    </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                      {EFFECT_LIST.map((eff) => {
-                        const isActive = activeEffect === eff.id;
-                        return (
-                          <button
-                            key={eff.id}
-                            type="button"
-                            disabled={selectedStrips.length === 0}
-                            onClick={() => handleEffectChange(eff.id)}
-                            className={`px-3 py-2.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap disabled:opacity-40 ${
-                              isActive
-                                ? 'bg-slate-100 border-slate-100 text-[#0B0D12]'
-                                : 'bg-[#0B0D12] border-white/[0.08] text-slate-300 hover:border-white/[0.2] hover:text-white'
-                            }`}
-                          >
-                            {eff.shortLabel}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="space-y-3 pt-4 border-t border-white/[0.06]">
-                    <div className="flex items-center justify-between text-sm">
-                      <label htmlFor="speed-range" className="inline-flex items-center gap-2 font-semibold text-slate-200">
-                        <Gauge className="w-4 h-4 text-slate-400" />
-                        <span>Скорость эффекта</span>
-                      </label>
-                      <span className="font-mono text-sm tabular-nums text-slate-300">
-                        {activeSpeed}%
-                      </span>
-                    </div>
-                    <input
-                      id="speed-range"
-                      type="range"
-                      min={1}
-                      max={100}
-                      value={activeSpeed}
-                      disabled={selectedStrips.length === 0 || activeEffect === 'static'}
-                      onChange={(e) => handleSpeedChange(Number(e.target.value))}
-                      className="studio-slider w-full disabled:opacity-35"
-                      style={{
-                        background: `linear-gradient(90deg, #1E2430 0%, #94A3B8 ${activeSpeed}%, #1E2430 ${activeSpeed}%)`,
-                      }}
-                    />
-                    {activeEffect === 'spectrum-flow' && (
-                      <p className="text-xs text-slate-400">
-                        Плавный перелив всех цветов спектра с сохранением вашей яркости (работает, пока открыта вкладка или приложение).
-                      </p>
-                    )}
-
-                    {activeEffect === 'rainbow-wave' && (
-                      <div className="mt-2 rounded-xl border border-white/[0.1] bg-[#0B0D12] p-4 space-y-4">
-                        <div className="space-y-1">
-                          <div className="inline-flex items-center gap-2 text-xs font-semibold text-slate-100">
-                            <ArrowLeftRight className="w-3.5 h-3.5 text-sky-400" />
-                            <span>Пресет «Волна радуги»</span>
-                          </div>
-                          <p className="text-[11px] leading-relaxed text-slate-400">
-                            Сплошной поток цветов без пробелов с выбором направления. Команда отправляется в память ленты — после закрытия приложения ничего не сбивается.
-                          </p>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2">
-                          <button
-                            type="button"
-                            disabled={selectedStrips.length === 0}
-                            onClick={() => handleRainbowDirectionChange('rtl')}
-                            className={`px-3 py-2 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap disabled:opacity-40 ${
-                              activeRainbowDirection === 'rtl'
-                                ? 'bg-slate-100 border-slate-100 text-[#0B0D12]'
-                                : 'bg-[#12151D] border-white/[0.08] text-slate-300 hover:border-white/[0.2] hover:text-white'
-                            }`}
-                          >
-                            ← Справа налево
-                          </button>
-                          <button
-                            type="button"
-                            disabled={selectedStrips.length === 0}
-                            onClick={() => handleRainbowDirectionChange('ltr')}
-                            className={`px-3 py-2 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap disabled:opacity-40 ${
-                              activeRainbowDirection === 'ltr'
-                                ? 'bg-slate-100 border-slate-100 text-[#0B0D12]'
-                                : 'bg-[#12151D] border-white/[0.08] text-slate-300 hover:border-white/[0.2] hover:text-white'
-                            }`}
-                          >
-                            Слева направо →
-                          </button>
-                        </div>
-
-                        {hasSelectedMagic && (
-                          <div className="space-y-3 pt-2 border-t border-white/[0.06]">
-                            <div className="space-y-1.5">
-                              <div className="flex items-center justify-between text-[11px] text-slate-400">
-                                <span>Magic Lantern / MELK (Lotus)</span>
-                                <span className="font-mono text-slate-200">
-                                  тип 0x0{activeMagicSubtype} · код 0x
-                                  {activeMagicEffectCode.toString(16).toUpperCase().padStart(2, '0')}
-                                </span>
-                              </div>
-                              <div className="grid grid-cols-2 gap-1.5">
-                                <button
-                                  type="button"
-                                  disabled={selectedStrips.length === 0}
-                                  onClick={() => handleMagicSubtypeChange(3)}
-                                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium border transition-colors disabled:opacity-40 ${
-                                    activeMagicSubtype === 3
-                                      ? 'bg-slate-100 border-slate-100 text-[#0B0D12]'
-                                      : 'bg-[#12151D] border-white/[0.08] text-slate-300 hover:border-white/[0.2]'
-                                  }`}
-                                >
-                                  0x03 · 7 цв. градиент
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={selectedStrips.length === 0}
-                                  onClick={() => handleMagicSubtypeChange(6)}
-                                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium border transition-colors disabled:opacity-40 ${
-                                    activeMagicSubtype === 6
-                                      ? 'bg-sky-500/25 border-sky-400/60 text-sky-100'
-                                      : 'bg-[#12151D] border-white/[0.08] text-slate-300 hover:border-white/[0.2]'
-                                  }`}
-                                >
-                                  0x06 · адресные IC
-                                </button>
-                              </div>
-                            </div>
-
-                            {activeMagicSubtype === 3 && (
-                              <div className="grid grid-cols-2 gap-1.5">
-                                {MAGIC_CLASSIC_EFFECTS.map((eff) => (
-                                  <button
-                                    key={eff.code}
-                                    type="button"
-                                    disabled={selectedStrips.length === 0}
-                                    onClick={() => handleMagicEffectCodeChange(eff.code)}
-                                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left transition-colors tabular-nums disabled:opacity-40 ${
-                                      activeMagicEffectCode === eff.code
-                                        ? 'bg-sky-500/25 border-sky-400/60 text-sky-100'
-                                        : 'bg-[#12151D] border-white/[0.08] text-slate-300 hover:border-white/[0.2] hover:text-white'
-                                    }`}
-                                  >
-                                    <span className="font-mono text-[10px] opacity-75 mr-1">
-                                      0x{eff.code.toString(16).toUpperCase().padStart(2, '0')}
-                                    </span>
-                                    {eff.label}
-                                  </button>
-                                ))}
-                              </div>
-                            )}
-
-                            <div className="space-y-2">
-                              <div className="flex items-center justify-between gap-2">
-                                <button
-                                  type="button"
-                                  disabled={selectedStrips.length === 0}
-                                  onClick={() =>
-                                    handleMagicEffectCodeChange(
-                                      Math.max(activeMagicSubtype === 6 ? 0 : 0x80, activeMagicEffectCode - 1),
-                                    )
-                                  }
-                                  className="px-3 py-1.5 rounded-lg text-xs font-medium border border-white/[0.12] bg-[#12151D] text-slate-200 hover:border-white/[0.25] disabled:opacity-40"
-                                >
-                                  − Код
-                                </button>
-                                <span className="font-mono text-xs text-slate-100 tabular-nums">
-                                  0x{activeMagicEffectCode.toString(16).toUpperCase().padStart(2, '0')} ({activeMagicEffectCode})
-                                </span>
-                                <button
-                                  type="button"
-                                  disabled={selectedStrips.length === 0}
-                                  onClick={() =>
-                                    handleMagicEffectCodeChange(
-                                      Math.min(activeMagicSubtype === 6 ? 0xd4 : 0xff, activeMagicEffectCode + 1),
-                                    )
-                                  }
-                                  className="px-3 py-1.5 rounded-lg text-xs font-medium border border-white/[0.12] bg-[#12151D] text-slate-200 hover:border-white/[0.25] disabled:opacity-40"
-                                >
-                                  Код +
-                                </button>
-                              </div>
-                              <input
-                                type="range"
-                                min={activeMagicSubtype === 6 ? 0 : 0x80}
-                                max={activeMagicSubtype === 6 ? 0xd4 : 0xff}
-                                value={Math.min(
-                                  activeMagicSubtype === 6 ? 0xd4 : 0xff,
-                                  Math.max(activeMagicSubtype === 6 ? 0 : 0x80, activeMagicEffectCode),
-                                )}
-                                disabled={selectedStrips.length === 0}
-                                onChange={(e) => handleMagicEffectCodeChange(Number(e.target.value))}
-                                className="w-full accent-sky-400"
-                              />
-                              <p className="text-[11px] leading-relaxed text-slate-400">
-                                {activeMagicSubtype === 6
-                                  ? 'Для адресных MELK/duoCo лент перебирайте коды 0x00–0xD4 (кнопки ← / → тоже шагают на соседний код). Найдя нужную волну радуги, сохраните файл.'
-                                  : 'Для обычных RGB-лент по умолчанию стоит 0x8A (плавный градиент 7 цветов). Если нужна бегущая волна по диодам, переключитесь на «0x06 · адресные IC».'}
-                              </p>
-                            </div>
-                          </div>
-                        )}
-
-                        {hasSelectedIdealT2 && (
-                          <div className="space-y-3 pt-2 border-t border-white/[0.06]">
-                            <div className="space-y-1.5">
-                              <div className="text-[11px] text-slate-400">
-                                Формат команды (ideal LED+ T2)
-                              </div>
-                              <div className="grid grid-cols-2 gap-1.5">
-                                <button
-                                  type="button"
-                                  disabled={selectedStrips.length === 0}
-                                  onClick={() => handleRainbowFormatChange('short')}
-                                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium border transition-colors disabled:opacity-40 ${
-                                    activeIdealMultMode === 'short'
-                                      ? 'bg-slate-100 border-slate-100 text-[#0B0D12]'
-                                      : 'bg-[#12151D] border-white/[0.08] text-slate-300 hover:border-white/[0.2]'
-                                  }`}
-                                >
-                                  07 MULT (стандарт)
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={selectedStrips.length === 0}
-                                  onClick={() => handleRainbowFormatChange('palette')}
-                                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium border transition-colors disabled:opacity-40 ${
-                                    activeIdealMultMode === 'palette'
-                                      ? 'bg-sky-500/25 border-sky-400/60 text-sky-100'
-                                      : 'bg-[#12151D] border-white/[0.08] text-slate-300 hover:border-white/[0.2]'
-                                  }`}
-                                >
-                                  10 MULT + палитра
-                                </button>
-                              </div>
-                            </div>
-
-                            <div className="space-y-2">
-                              <div className="flex items-center justify-between text-[11px] text-slate-400">
-                                <span>Режим ленты (для кругового перехода — #9)</span>
-                                <span className="font-mono text-slate-200">MULT #{activeRainbowMultCode}</span>
-                              </div>
-                              <div className="grid grid-cols-2 gap-1.5">
-                                {IDEAL_MULT_EFFECTS.map((eff) => (
-                                  <button
-                                    key={eff.code}
-                                    type="button"
-                                    disabled={selectedStrips.length === 0}
-                                    onClick={() => handleRainbowMultCodeChange(eff.code)}
-                                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left transition-colors tabular-nums disabled:opacity-40 ${
-                                      activeRainbowMultCode === eff.code
-                                        ? 'bg-sky-500/25 border-sky-400/60 text-sky-100'
-                                        : 'bg-[#12151D] border-white/[0.08] text-slate-300 hover:border-white/[0.2] hover:text-white'
-                                    }`}
-                                  >
-                                    #{eff.code} {eff.label}
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-                          </div>
-                        )}
-
-                        <div className="pt-2 border-t border-white/[0.06] flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={handleExportBackup}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white/[0.08] text-slate-100 hover:bg-white/[0.14] transition-colors whitespace-nowrap"
-                          >
-                            <Download className="w-3.5 h-3.5" />
-                            <span>Сохранить файл</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => presetFileInputRef.current?.click()}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-white/[0.12] text-slate-300 hover:text-white hover:border-white/[0.25] transition-colors whitespace-nowrap"
-                          >
-                            <Upload className="w-3.5 h-3.5" />
-                            <span>Загрузить файл</span>
-                          </button>
-                          <input
-                            ref={presetFileInputRef}
-                            type="file"
-                            accept="application/json,.json"
-                            className="hidden"
-                            onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              if (file) handleImportBackup(file);
-                              e.target.value = '';
-                            }}
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Quick Sleep Timer Strip */}
-                <div className="rounded-2xl border border-white/[0.08] bg-[#12151D] px-5 py-4 flex flex-wrap items-center justify-between gap-3">
-                  <div className="inline-flex items-center gap-2 text-sm font-semibold text-slate-200">
-                    <Moon className="w-4 h-4 text-slate-400" />
-                    <span>
-                      {sleepTimer?.active
-                        ? `Выкл через ${formatTimerShort(remainingSeconds)}`
-                        : 'Таймер выключения'}
-                    </span>
-                  </div>
-                  {sleepTimer?.active ? (
-                    <button
-                      type="button"
-                      onClick={handleCancelSleepTimer}
-                      className="text-xs font-medium text-rose-300 hover:text-rose-200 transition-colors"
-                    >
-                      Отменить
-                    </button>
-                  ) : (
-                    <div className="flex items-center gap-1.5">
-                      {[15, 30, 60].map((min) => (
-                        <button
-                          key={min}
-                          type="button"
-                          disabled={selectedStrips.length === 0}
-                          onClick={() =>
-                            handleStartSleepTimer(
-                              min,
-                              true,
-                              selectedStrips.map((s) => s.id),
-                            )
-                          }
-                          className="px-2.5 py-1 rounded-lg text-xs font-medium bg-[#0B0D12] border border-white/[0.08] text-slate-300 hover:border-white/[0.22] hover:text-white disabled:opacity-40 transition-colors tabular-nums"
-                        >
-                          {min === 60 ? '1 ч' : `${min} мин`}
-                        </button>
-                      ))}
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('schedules')}
-                        className="ml-1 text-xs text-slate-400 hover:text-slate-100 transition-colors whitespace-nowrap"
-                      >
-                        Ещё
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                <MusicSyncCard
-                  disabled={selectedStrips.length === 0}
-                  baseColor={activeColor}
-                  onBeatFrame={handleMusicBeatFrame}
-                />
-
-                <div className="rounded-2xl border border-white/[0.08] bg-[#12151D] p-5 flex-1 flex flex-col justify-between gap-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <h3 className="text-sm font-semibold text-slate-200">Команда контроллеру</h3>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('protocols')}
-                      className="text-xs text-slate-400 hover:text-slate-100 transition-colors whitespace-nowrap"
-                    >
-                      Все байты →
-                    </button>
-                  </div>
-                  <div className="space-y-2">
-                    {liveTranslationPreview.map((item) => (
-                      <div
-                        key={item.protocol}
-                        className="rounded-xl bg-[#0B0D12] border border-white/[0.06] px-3.5 py-2.5 space-y-1"
-                      >
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-medium text-slate-300">{item.spec.shortName}</span>
-                          <span className="text-slate-500 inline-flex items-center gap-1">
-                            {item.encrypted && <Lock className="w-3 h-3 text-amber-400" />}
-                            {item.encrypted ? 'AES-128' : item.spec.writeCharacteristicUuids[0].slice(4, 8).toUpperCase()}
-                          </span>
-                        </div>
-                        <div className="font-mono text-[11px] text-slate-400 break-all tabular-nums">
-                          {item.hex}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
+          <ControlView
+            strips={strips}
+            selectedStrips={selectedStrips}
+            activeColor={activeColor}
+            activeBrightness={activeBrightness}
+            activeEffect={activeEffect}
+            activeSpeed={activeSpeed}
+            activeRainbowDirection={activeRainbowDirection}
+            activeRainbowMultCode={activeRainbowMultCode}
+            activeIdealMultMode={activeIdealMultMode}
+            activeMagicSubtype={activeMagicSubtype}
+            activeMagicEffectCode={activeMagicEffectCode}
+            hasSelectedIdealT2={hasSelectedIdealT2}
+            hasSelectedMagic={hasSelectedMagic}
+            anySelectedOn={anySelectedOn}
+            allSelected={allSelected}
+            hexDraft={hexDraft}
+            favoriteColors={favoriteColors}
+            effectBookmarks={effectBookmarks}
+            pinnedScenes={pinnedScenes}
+            compactMode={compactMode}
+            sleepTimer={sleepTimer}
+            remainingSeconds={remainingSeconds}
+            reconnectingId={reconnectingId}
+            liveTranslationPreview={liveTranslationPreview}
+            onNavigate={setActiveTab}
+            onOpenSettings={setSettingsStripId}
+            onToggleCompactMode={() => setCompactMode((v) => !v)}
+            onApplyScene={handleApplyScene}
+            onCopyToAllStrips={handleCopyToAllStrips}
+            onMasterPower={handleMasterPower}
+            onReconnectStrip={handleReconnectStrip}
+            onToggleSelectAll={handleToggleSelectAll}
+            onToggleSelectStrip={handleToggleSelectStrip}
+            onColorChange={handleColorChange}
+            onHexCommit={handleHexCommit}
+            onSaveFavoriteColor={handleSaveFavoriteColor}
+            onRemoveFavoriteColor={handleRemoveFavoriteColor}
+            onBrightnessChange={handleBrightnessChange}
+            onEffectChange={handleEffectChange}
+            onSpeedChange={handleSpeedChange}
+            onRainbowDirectionChange={handleRainbowDirectionChange}
+            onRainbowMultCodeChange={handleRainbowMultCodeChange}
+            onRainbowFormatChange={handleRainbowFormatChange}
+            onMagicSubtypeChange={handleMagicSubtypeChange}
+            onMagicEffectCodeChange={handleMagicEffectCodeChange}
+            onSaveBookmark={handleSaveBookmark}
+            onRenameBookmark={handleRenameBookmark}
+            onApplyBookmark={handleApplyBookmark}
+            onDeleteBookmark={handleDeleteBookmark}
+            onExportPresets={handleExportPresets}
+            onImportPresets={handleImportPresets}
+            onExportBackup={handleExportBackup}
+            onImportBackup={handleImportBackup}
+            onStartSleepTimer={handleStartSleepTimer}
+            onCancelSleepTimer={handleCancelSleepTimer}
+            onMusicBeatFrame={handleMusicBeatFrame}
+          />
         )}
 
         {activeTab === 'schedules' && (
           <SchedulesView
             strips={strips}
+            scenes={scenes}
             schedules={schedules}
             sleepTimer={sleepTimer}
             remainingSeconds={remainingSeconds}
+            sunrise={sunrise}
+            sunriseRemainingSeconds={sunriseRemainingSeconds}
             currentColor={activeColor}
             onUpsertSchedule={handleUpsertSchedule}
             onSyncAllClocks={handleSyncAllClocks}
             onStartSleepTimer={handleStartSleepTimer}
             onCancelSleepTimer={handleCancelSleepTimer}
+            onStartSunrise={handleStartSunrise}
+            onCancelSunrise={handleCancelSunrise}
           />
         )}
 
         {activeTab === 'scenes' && (
           <ScenesView
             scenes={scenes}
+            pinnedSceneIds={pinnedSceneIds}
             selectedCount={selectedStrips.length || strips.length}
             currentColor={activeColor}
             currentBrightness={activeBrightness}
             currentEffect={activeEffect}
             currentSpeed={activeSpeed}
+            currentProtocol={primaryStrip?.protocol}
+            currentRainbowDirection={activeRainbowDirection}
+            currentIdealMultCode={activeRainbowMultCode}
+            currentMagicSubtype={activeMagicSubtype}
+            currentMagicEffectCode={activeMagicEffectCode}
             onApplyScene={handleApplyScene}
             onSaveScene={handleSaveScene}
+            onUpdateScene={handleUpdateScene}
+            onTogglePinScene={handleTogglePinScene}
             onDeleteScene={handleDeleteScene}
           />
         )}
@@ -2643,6 +2596,31 @@ export default function App() {
         )}
       </main>
 
+      {/* Mobile Bottom Navigation Bar */}
+      <nav
+        aria-label={t('Основная навигация', 'Primary navigation')}
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-white/[0.08] bg-[#0B0D12]/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
+      >
+        <div className="grid grid-cols-4 h-16">
+          {navItems.map(({ id, label, Icon }) => {
+            const isActive = activeTab === id || (id === 'devices' && activeTab === 'control');
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setActiveTab(id)}
+                className={`flex flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors ${
+                  isActive ? 'text-slate-100' : 'text-slate-500 active:text-slate-300'
+                }`}
+              >
+                <Icon className={`w-5 h-5 ${isActive ? 'stroke-[2.25]' : 'stroke-[1.75]'}`} />
+                <span className="truncate max-w-full px-1">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
       <DeviceSettingsModal
         strip={settingsStrip}
         isReconnecting={Boolean(settingsStrip && reconnectingId === settingsStrip.id)}
@@ -2650,7 +2628,10 @@ export default function App() {
         onRename={handleRenameStrip}
         onUpdateRoom={handleUpdateStripRoom}
         onUpdateProtocol={handleUpdateStripProtocol}
+        onUpdateRgbOrder={handleUpdateRgbOrder}
+        onTestChannelColor={handleTestChannelColor}
         onUpdateIdealBrightnessMode={handleUpdateIdealBrightnessMode}
+        onUpdateAutoRestore={handleUpdateAutoRestore}
         onReconnect={handleReconnectStrip}
         onDisconnect={handleDisconnectStrip}
         onRemove={handleRemoveStrip}

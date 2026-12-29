@@ -1,6 +1,9 @@
-import type { EffectId, EffectSpec, EncodedPacket, IdealBrightnessMode, LedScene, ProtocolId, ProtocolSpec, RGB, RainbowDirection } from '../types';
-import { clamp } from '../utils/color';
+import type { EffectId, EffectSpec, EncodedPacket, IdealBrightnessMode, LedScene, ProtocolId, ProtocolSpec, RGB, RainbowDirection, RgbOrder } from '../types';
+import { applyRgbOrder, clamp } from '../utils/color';
 import { aes128EncryptBlock } from './aes128';
+import { getCurrentLang } from '../i18n';
+
+const isEn = () => getCurrentLang() === 'en';
 
 export const EFFECT_LIST: EffectSpec[] = [
   { id: 'static', label: 'Статичный свет', shortLabel: 'Статика', isStatic: true },
@@ -247,13 +250,15 @@ export const DEFAULT_SCENES: LedScene[] = [
   {
     id: 'rainbow-wave-preset',
     name: 'Волна радуги',
-    description: 'Плавный переход цвет за цветом по кругу (MULT #9 — бегущий градиент) с выбором направления.',
+    description: 'Плавный переход цвет за цветом по кругу с выбором направления (Magic Lantern, Lotus, ideal LED+).',
     color: { r: 232, g: 52, b: 196 },
     brightness: 75,
     effect: 'rainbow-wave',
     speed: 25,
     rainbowDirection: 'ltr',
     idealRainbowMultCode: 9,
+    magicModeSubtype: 3,
+    magicEffectCode: 0x8a,
     isPreset: true,
   },
   {
@@ -331,16 +336,24 @@ function asciiBytes(str: string): number[] {
 }
 
 export function encodePower(protocol: ProtocolId, on: boolean): EncodedPacket {
+  const en = isEn();
+  const powerLabel = en
+    ? on
+      ? 'Power: ON'
+      : 'Power: OFF'
+    : on
+      ? 'Питание: ВКЛ'
+      : 'Питание: ВЫКЛ';
   if (protocol === 'lotus') {
     return {
-      commandLabel: on ? 'Питание: ВКЛ' : 'Питание: ВЫКЛ',
+      commandLabel: powerLabel,
       bytes: new Uint8Array([0x7e, 0x00, 0x04, on ? 0xf0 : 0x00, 0x00, on ? 0x01 : 0x00, 0xff, 0x00, 0xef]),
       encrypted: false,
     };
   }
   if (protocol === 'magic') {
     return {
-      commandLabel: on ? 'Питание: ВКЛ' : 'Питание: ВЫКЛ',
+      commandLabel: powerLabel,
       bytes: new Uint8Array([0x7e, 0x04, 0x04, on ? 0xf0 : 0x00, 0x00, on ? 0x01 : 0x00, 0xff, 0x00, 0xef]),
       encrypted: false,
     };
@@ -348,16 +361,20 @@ export function encodePower(protocol: ProtocolId, on: boolean): EncodedPacket {
   if (protocol === 'ideal-t1') {
     // [len=0x06, 'L','E','D','O','N', state]
     const payload = [0x06, ...asciiBytes('LEDON'), on ? 0x01 : 0x00];
-    return makeIdealBlock(payload).build(on ? 'LEDON 1 (ВКЛ)' : 'LEDON 0 (ВЫКЛ)');
+    return makeIdealBlock(payload).build(
+      en ? (on ? 'LEDON 1 (ON)' : 'LEDON 0 (OFF)') : on ? 'LEDON 1 (ВКЛ)' : 'LEDON 0 (ВЫКЛ)',
+    );
   }
   if (protocol === 'ideal-t2') {
     // [len=0x05, 'T','U','R','N', state]
     const payload = [0x05, ...asciiBytes('TURN'), on ? 0x01 : 0x00];
-    return makeIdealBlock(payload).build(on ? 'TURN 1 (ВКЛ)' : 'TURN 0 (ВЫКЛ)');
+    return makeIdealBlock(payload).build(
+      en ? (on ? 'TURN 1 (ON)' : 'TURN 0 (OFF)') : on ? 'TURN 1 (ВКЛ)' : 'TURN 0 (ВЫКЛ)',
+    );
   }
   // triones
   return {
-    commandLabel: on ? 'Питание: ВКЛ' : 'Питание: ВЫКЛ',
+    commandLabel: powerLabel,
     bytes: new Uint8Array([0xcc, on ? 0x23 : 0x24, 0x33]),
     encrypted: false,
   };
@@ -425,7 +442,8 @@ export function encodeIdealMultHeader(
   // [len=0x0A, 'M','U','L','T', modelIndex, rev, 100, speed, colorCount, brightness/saturation]
   const payload = [0x0a, ...asciiBytes('MULT'), safeCode, dirByte, 100, spd, count, brt];
   const dirLabel = direction === 'rtl' ? '←' : '→';
-  return makeIdealBlock(payload).build(`10 MULT #${safeCode} ${dirLabel} (${count} цв., ${spd}%)`);
+  const unit = isEn() ? 'colors' : 'цв.';
+  return makeIdealBlock(payload).build(`10 MULT #${safeCode} ${dirLabel} (${count} ${unit}, ${spd}%)`);
 }
 
 function buildIdealSglsPacket(
@@ -468,22 +486,26 @@ export function encodeColor(
   rgb: RGB,
   brightness = 100,
   idealBrightnessMode: IdealBrightnessMode = 'light',
+  rgbOrder: RgbOrder = 'RGB',
 ): EncodedPacket {
-  const r = clamp(Math.round(rgb.r), 0, 255);
-  const g = clamp(Math.round(rgb.g), 0, 255);
-  const b = clamp(Math.round(rgb.b), 0, 255);
+  const mapped = applyRgbOrder(rgb, rgbOrder);
+  const r = clamp(Math.round(mapped.r), 0, 255);
+  const g = clamp(Math.round(mapped.g), 0, 255);
+  const b = clamp(Math.round(mapped.b), 0, 255);
   const brtScale = clamp(Math.round(brightness), 1, 100) / 100;
+  const orderSuffix = rgbOrder !== 'RGB' ? ` [${rgbOrder}]` : '';
 
+  const colorWord = isEn() ? 'Color' : 'Цвет';
   if (protocol === 'lotus') {
     return {
-      commandLabel: `Цвет RGB(${r}, ${g}, ${b})`,
+      commandLabel: `${colorWord} RGB(${r}, ${g}, ${b})${orderSuffix}`,
       bytes: new Uint8Array([0x7e, 0x00, 0x05, 0x03, r, g, b, 0x00, 0xef]),
       encrypted: false,
     };
   }
   if (protocol === 'magic') {
     return {
-      commandLabel: `Цвет RGB(${r}, ${g}, ${b})`,
+      commandLabel: `${colorWord} RGB(${r}, ${g}, ${b})${orderSuffix}`,
       bytes: new Uint8Array([0x7e, 0x07, 0x05, 0x03, r, g, b, 0x10, 0xef]),
       encrypted: false,
     };
@@ -491,7 +513,7 @@ export function encodeColor(
   if (protocol === 'ideal-t1') {
     // [len=0x08, 'C','O','L','O', mode=0x00, R, G, B]
     const payload = [0x08, ...asciiBytes('COLO'), 0x00, r, g, b];
-    return makeIdealBlock(payload).build(`COLO RGB(${r}, ${g}, ${b})`);
+    return makeIdealBlock(payload).build(`COLO RGB(${r}, ${g}, ${b})${orderSuffix}`);
   }
   if (protocol === 'ideal-t2') {
     return buildIdealSglsPacket(r, g, b, brightness, idealBrightnessMode);
@@ -501,7 +523,7 @@ export function encodeColor(
   const sg = Math.round(g * brtScale);
   const sb = Math.round(b * brtScale);
   return {
-    commandLabel: `Цвет RGB(${sr}, ${sg}, ${sb})`,
+    commandLabel: `${colorWord} RGB(${sr}, ${sg}, ${sb})${orderSuffix}`,
     bytes: new Uint8Array([0x56, sr, sg, sb, 0x00, 0xf0, 0xaa]),
     encrypted: false,
   };
@@ -512,19 +534,21 @@ export function encodeBrightness(
   brightness: number,
   currentColor: RGB,
   idealBrightnessMode: IdealBrightnessMode = 'light',
+  rgbOrder: RgbOrder = 'RGB',
 ): EncodedPacket {
   const b = clamp(Math.round(brightness), 1, 100);
+  const brtWord = isEn() ? 'Brightness' : 'Яркость';
 
   if (protocol === 'lotus') {
     return {
-      commandLabel: `Яркость ${b}%`,
+      commandLabel: `${brtWord} ${b}%`,
       bytes: new Uint8Array([0x7e, 0x00, 0x01, b, 0x00, 0x00, 0x00, 0x00, 0xef]),
       encrypted: false,
     };
   }
   if (protocol === 'magic') {
     return {
-      commandLabel: `Яркость ${b}%`,
+      commandLabel: `${brtWord} ${b}%`,
       bytes: new Uint8Array([0x7e, 0x04, 0x01, b, 0x01, 0xff, 0xff, 0x00, 0xef]),
       encrypted: false,
     };
@@ -536,12 +560,13 @@ export function encodeBrightness(
     if (idealBrightnessMode === 'light') {
       return encodeIdealLightCommand(b);
     }
-    const r = clamp(Math.round(currentColor.r), 0, 255);
-    const g = clamp(Math.round(currentColor.g), 0, 255);
-    const bl = clamp(Math.round(currentColor.b), 0, 255);
-    return buildIdealSglsPacket(r, g, bl, b, idealBrightnessMode, `SGLS Яркость ${b}%`);
+    const mapped = applyRgbOrder(currentColor, rgbOrder);
+    const r = clamp(Math.round(mapped.r), 0, 255);
+    const g = clamp(Math.round(mapped.g), 0, 255);
+    const bl = clamp(Math.round(mapped.b), 0, 255);
+    return buildIdealSglsPacket(r, g, bl, b, idealBrightnessMode, `SGLS ${brtWord} ${b}%`);
   }
-  return encodeColor('triones', currentColor, b);
+  return encodeColor('triones', currentColor, b, idealBrightnessMode, rgbOrder);
 }
 
 export const MAGIC_CLASSIC_EFFECTS: ReadonlyArray<{ code: number; label: string }> = [
@@ -558,6 +583,7 @@ export interface EffectEncodeOptions {
   idealRainbowMultCode?: number;
   magicModeSubtype?: 3 | 6;
   magicEffectCode?: number;
+  rgbOrder?: RgbOrder;
 }
 
 export function encodeEffect(
@@ -570,12 +596,14 @@ export function encodeEffect(
   options?: EffectEncodeOptions,
 ): EncodedPacket {
   if (effect === 'static' || effect === 'spectrum-flow') {
-    return encodeColor(protocol, currentColor, brightness, idealBrightnessMode);
+    return encodeColor(protocol, currentColor, brightness, idealBrightnessMode, options?.rgbOrder);
   }
 
   const baseCode = PROTOCOL_SPECS[protocol].effectCodes[effect] ?? 0x8a;
   const spd = clamp(Math.round(speed), 1, 100);
 
+  const modeWord = isEn() ? 'Mode' : 'Режим';
+  const typeWord = isEn() ? 'type' : 'тип';
   if (protocol === 'lotus') {
     const code =
       effect === 'rainbow-wave' && typeof options?.magicEffectCode === 'number'
@@ -583,7 +611,7 @@ export function encodeEffect(
         : baseCode;
     const subType = effect === 'rainbow-wave' ? (options?.magicModeSubtype ?? 0x03) : 0x03;
     return {
-      commandLabel: `Режим 0x${code.toString(16).toUpperCase().padStart(2, '0')} (тип 0x0${subType})`,
+      commandLabel: `${modeWord} 0x${code.toString(16).toUpperCase().padStart(2, '0')} (${typeWord} 0x0${subType})`,
       bytes: new Uint8Array([0x7e, 0x00, 0x03, code, subType, 0x00, 0x00, 0x00, 0xef]),
       encrypted: false,
     };
@@ -595,7 +623,7 @@ export function encodeEffect(
         : baseCode;
     const subType = effect === 'rainbow-wave' ? (options?.magicModeSubtype ?? 0x03) : 0x03;
     return {
-      commandLabel: `Режим 0x${code.toString(16).toUpperCase().padStart(2, '0')} (тип 0x0${subType})`,
+      commandLabel: `${modeWord} 0x${code.toString(16).toUpperCase().padStart(2, '0')} (${typeWord} 0x0${subType})`,
       bytes: new Uint8Array([0x7e, 0x05, 0x03, code, subType, 0xff, 0xff, 0x00, 0xef]),
       encrypted: false,
     };
@@ -617,7 +645,7 @@ export function encodeEffect(
   // Triones uses inverted speed byte (0x01 fastest .. 0x1F slowest)
   const trionesSpd = clamp(Math.round(31 - (spd / 100) * 30), 1, 31);
   return {
-    commandLabel: `Режим 0x${baseCode.toString(16).toUpperCase()} (${spd}%)`,
+    commandLabel: `${modeWord} 0x${baseCode.toString(16).toUpperCase()} (${spd}%)`,
     bytes: new Uint8Array([0xbb, baseCode, trionesSpd, 0x44]),
     encrypted: false,
   };
@@ -630,17 +658,18 @@ export function encodeSpeed(
   options?: EffectEncodeOptions,
 ): EncodedPacket {
   const spd = clamp(Math.round(speed), 1, 100);
+  const spdWord = isEn() ? 'Speed' : 'Скорость';
 
   if (protocol === 'lotus') {
     return {
-      commandLabel: `Скорость ${spd}%`,
+      commandLabel: `${spdWord} ${spd}%`,
       bytes: new Uint8Array([0x7e, 0x00, 0x02, spd, 0x00, 0x00, 0x00, 0x00, 0xef]),
       encrypted: false,
     };
   }
   if (protocol === 'magic') {
     return {
-      commandLabel: `Скорость ${spd}%`,
+      commandLabel: `${spdWord} ${spd}%`,
       bytes: new Uint8Array([0x7e, 0x04, 0x02, spd, 0x00, 0xff, 0xff, 0x00, 0xef]),
       encrypted: false,
     };
@@ -662,7 +691,7 @@ export function encodeSpeed(
   const code = PROTOCOL_SPECS.triones.effectCodes[effect] ?? 0x25;
   const trionesSpd = clamp(Math.round(31 - (spd / 100) * 30), 1, 31);
   return {
-    commandLabel: `Скорость ${spd}%`,
+    commandLabel: `${spdWord} ${spd}%`,
     bytes: new Uint8Array([0xbb, code, trionesSpd, 0x44]),
     encrypted: false,
   };
@@ -701,7 +730,8 @@ export function encodeSyncClock(protocol: ProtocolId, date: Date = new Date()): 
   const mm = date.getMinutes() & 0xff;
   const ss = date.getSeconds() & 0xff;
   const ww = toControllerWeekday(date.getDay());
-  const label = `Часы ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+  const clockWord = isEn() ? 'Clock' : 'Часы';
+  const label = `${clockWord} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
 
   if (protocol === 'lotus') {
     return {
@@ -736,9 +766,13 @@ export function encodeHardwareSchedule(
   const actionByte = params.action === 'on' ? 0x00 : 0x01;
   const mask = buildWeekdayMask(params.days, params.enabled);
   const timeStr = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  const en = isEn();
+  const cmdLabel = en
+    ? `Memory: ${params.action === 'on' ? 'ON' : 'OFF'} ${timeStr}${params.enabled ? '' : ' (disabled)'}`
+    : `Память: ${params.action === 'on' ? 'ВКЛ' : 'ВЫКЛ'} ${timeStr}${params.enabled ? '' : ' (выкл)'}`;
 
   return {
-    commandLabel: `Память: ${params.action === 'on' ? 'ВКЛ' : 'ВЫКЛ'} ${timeStr}${params.enabled ? '' : ' (выкл)'}`,
+    commandLabel: cmdLabel,
     bytes: new Uint8Array([0x7e, 0x00, 0x82, hh, mm, 0x00, actionByte, mask, 0xef]),
     encrypted: false,
   };

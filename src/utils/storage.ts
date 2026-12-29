@@ -1,0 +1,333 @@
+import type {
+  EffectBookmark,
+  EffectId,
+  IdealMultMode,
+  LedScene,
+  LedStrip,
+  RGB,
+  RainbowDirection,
+  RgbOrder,
+  ScheduleItem,
+} from '../types';
+import { DEFAULT_SCENES } from '../protocols/encoders';
+import { RGB_ORDERS } from './color';
+
+export const STORAGE_SCENES_KEY = 'svetopult_custom_scenes_v1';
+export const STORAGE_STRIPS_KEY = 'svetopult_strips_v2';
+export const STORAGE_SCHEDULES_KEY = 'svetopult_schedules_v1';
+export const STORAGE_FAVORITES_KEY = 'svetopult_fav_colors_v1';
+export const STORAGE_BOOKMARKS_KEY = 'svetopult_effect_bookmarks_v1';
+
+export const DEMO_STRIPS_TEMPLATE: LedStrip[] = [
+  {
+    id: 'demo-lotus',
+    name: 'Стол и монитор',
+    room: 'Кабинет',
+    protocol: 'lotus',
+    connectionType: 'virtual',
+    connected: true,
+    selected: true,
+    power: true,
+    color: { r: 255, g: 132, b: 48 },
+    brightness: 78,
+    effect: 'static',
+    speed: 45,
+    rgbOrder: 'RGB',
+  },
+  {
+    id: 'demo-magic',
+    name: 'Потолочная ниша',
+    room: 'Гостиная',
+    protocol: 'magic',
+    connectionType: 'virtual',
+    connected: true,
+    selected: true,
+    power: true,
+    color: { r: 42, g: 176, b: 255 },
+    brightness: 72,
+    effect: 'static',
+    speed: 45,
+    rgbOrder: 'RGB',
+    magicModeSubtype: 3,
+    magicEffectCode: 0x8a,
+  },
+  {
+    id: 'demo-ideal',
+    name: 'Гирлянда-штора',
+    room: 'Спальня',
+    protocol: 'ideal-t1',
+    connectionType: 'virtual',
+    connected: true,
+    selected: true,
+    power: true,
+    color: { r: 224, g: 82, b: 196 },
+    brightness: 68,
+    effect: 'breathe',
+    speed: 32,
+    rgbOrder: 'RGB',
+  },
+];
+
+export function formatHexByte(code: number): string {
+  const safe = Math.min(255, Math.max(0, Math.round(code)));
+  return `0x${safe.toString(16).toUpperCase().padStart(2, '0')}`;
+}
+
+export function sanitizeRgbOrder(value: unknown): RgbOrder {
+  if (typeof value === 'string' && (RGB_ORDERS as readonly string[]).includes(value)) {
+    return value as RgbOrder;
+  }
+  return 'RGB';
+}
+
+export function sanitizeStrip(
+  s: LedStrip,
+  options?: { preserveLiveConnection?: boolean; liveConnected?: boolean; migrateGrad9?: boolean },
+): LedStrip {
+  const rawCode =
+    typeof s.idealRainbowMultCode === 'number'
+      ? Math.min(9, Math.max(0, Math.round(s.idealRainbowMultCode)))
+      : 9;
+  const magicModeSubtype: 3 | 6 = s.magicModeSubtype === 6 ? 6 : 3;
+  const magicEffectCode =
+    typeof s.magicEffectCode === 'number'
+      ? Math.min(255, Math.max(0, Math.round(s.magicEffectCode)))
+      : 0x8a;
+  const connected =
+    s.connectionType === 'ble'
+      ? options?.preserveLiveConnection
+        ? Boolean(options.liveConnected)
+        : false
+      : s.connected;
+
+  return {
+    ...s,
+    effect: s.effect === 'spectrum-flow' ? 'static' : s.effect,
+    rgbOrder: sanitizeRgbOrder(s.rgbOrder),
+    idealMultMode: (s.idealMultMode === 'palette' ? 'palette' : 'short') as IdealMultMode,
+    rainbowDirection: (s.rainbowDirection === 'rtl' ? 'rtl' : 'ltr') as RainbowDirection,
+    idealRainbowMultCode: options?.migrateGrad9 && rawCode === 2 ? 9 : rawCode,
+    magicModeSubtype,
+    magicEffectCode,
+    autoRestoreOnConnect: s.autoRestoreOnConnect !== false,
+    connected,
+    isBusy: s.connectionType === 'ble' ? false : s.isBusy,
+  };
+}
+
+export function loadInitialStrips(): LedStrip[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_STRIPS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as LedStrip[];
+    if (!Array.isArray(parsed)) return [];
+    const migratedGrad9Key = 'svetopult_rainbow_wave_grad9_v1';
+    const shouldMigrateGrad9 = !localStorage.getItem(migratedGrad9Key);
+    const result = parsed.map((s) => sanitizeStrip(s, { migrateGrad9: shouldMigrateGrad9 }));
+    if (shouldMigrateGrad9) {
+      localStorage.setItem(migratedGrad9Key, '1');
+      localStorage.setItem(STORAGE_STRIPS_KEY, JSON.stringify(result));
+    }
+    return result;
+  } catch {
+    return [];
+  }
+}
+
+export function saveStripsToStorage(list: LedStrip[]): void {
+  try {
+    const toSave = list.map((s) =>
+      s.effect === 'spectrum-flow' ? { ...s, effect: 'static' as EffectId } : s,
+    );
+    localStorage.setItem(STORAGE_STRIPS_KEY, JSON.stringify(toSave));
+  } catch {
+    // ignore storage quota
+  }
+}
+
+export function loadInitialScenes(): LedScene[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_SCENES_KEY);
+    if (!raw) return DEFAULT_SCENES;
+    const custom = JSON.parse(raw) as LedScene[];
+    if (!Array.isArray(custom)) return DEFAULT_SCENES;
+    return [...DEFAULT_SCENES, ...custom.filter((s) => !s.isPreset)];
+  } catch {
+    return DEFAULT_SCENES;
+  }
+}
+
+export function saveCustomScenesToStorage(scenes: LedScene[]): void {
+  try {
+    const custom = scenes.filter((s) => !s.isPreset);
+    localStorage.setItem(STORAGE_SCENES_KEY, JSON.stringify(custom));
+  } catch {
+    // ignore storage quota
+  }
+}
+
+export function loadInitialSchedules(): ScheduleItem[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_SCHEDULES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as ScheduleItem[];
+    if (!Array.isArray(parsed)) return [];
+    const migratedKey = 'svetopult_sched_keep_state_v1';
+    if (!localStorage.getItem(migratedKey)) {
+      const migrated = parsed.map((item) => {
+        if (item.id.startsWith('slot-on-') && item.action === 'on') {
+          const { brightness: _b, color: _c, effect: _e, ...rest } = item;
+          return rest;
+        }
+        return item;
+      });
+      localStorage.setItem(migratedKey, '1');
+      localStorage.setItem(STORAGE_SCHEDULES_KEY, JSON.stringify(migrated));
+      return migrated;
+    }
+    return parsed;
+  } catch {
+    return [];
+  }
+}
+
+export function saveSchedulesToStorage(schedules: ScheduleItem[]): void {
+  try {
+    localStorage.setItem(STORAGE_SCHEDULES_KEY, JSON.stringify(schedules));
+  } catch {
+    // ignore storage quota
+  }
+}
+
+export function loadInitialFavorites(): RGB[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_FAVORITES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as RGB[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveFavoritesToStorage(favs: RGB[]): void {
+  try {
+    localStorage.setItem(STORAGE_FAVORITES_KEY, JSON.stringify(favs));
+  } catch {
+    // ignore storage quota
+  }
+}
+
+export function loadInitialBookmarks(): EffectBookmark[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_BOOKMARKS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as EffectBookmark[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveBookmarksToStorage(bookmarks: EffectBookmark[]): void {
+  try {
+    localStorage.setItem(STORAGE_BOOKMARKS_KEY, JSON.stringify(bookmarks));
+  } catch {
+    // ignore storage quota
+  }
+}
+
+export const STORAGE_PINNED_SCENES_KEY = 'svetopult_pinned_scenes_v1';
+export const STORAGE_LAST_STRIP_KEY = 'svetopult_last_strip_v1';
+export const STORAGE_AUTO_OPEN_LAST_KEY = 'svetopult_auto_open_last_v1';
+
+export function loadPinnedSceneIds(): string[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_PINNED_SCENES_KEY);
+    if (!raw) return ['rainbow-wave-preset'];
+    const parsed = JSON.parse(raw) as string[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return ['rainbow-wave-preset'];
+  }
+}
+
+export function savePinnedSceneIds(ids: string[]): void {
+  try {
+    localStorage.setItem(STORAGE_PINNED_SCENES_KEY, JSON.stringify(ids));
+  } catch {
+    // ignore storage quota
+  }
+}
+
+export function loadLastStripId(): string | null {
+  try {
+    return localStorage.getItem(STORAGE_LAST_STRIP_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastStripId(id: string | null): void {
+  try {
+    if (id) localStorage.setItem(STORAGE_LAST_STRIP_KEY, id);
+    else localStorage.removeItem(STORAGE_LAST_STRIP_KEY);
+  } catch {
+    // ignore storage quota
+  }
+}
+
+export function loadAutoOpenLast(): boolean {
+  try {
+    const raw = localStorage.getItem(STORAGE_AUTO_OPEN_LAST_KEY);
+    if (raw === null) return true;
+    return raw === '1';
+  } catch {
+    return true;
+  }
+}
+
+export function saveAutoOpenLast(enabled: boolean): void {
+  try {
+    localStorage.setItem(STORAGE_AUTO_OPEN_LAST_KEY, enabled ? '1' : '0');
+  } catch {
+    // ignore storage quota
+  }
+}
+
+export const STORAGE_COMPACT_MODE_KEY = 'svetopult_compact_mode_v1';
+export const STORAGE_HAPTICS_KEY = 'svetopult_haptics_v1';
+
+export function loadCompactMode(): boolean {
+  try {
+    return localStorage.getItem(STORAGE_COMPACT_MODE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function saveCompactMode(enabled: boolean): void {
+  try {
+    localStorage.setItem(STORAGE_COMPACT_MODE_KEY, enabled ? '1' : '0');
+  } catch {
+    // ignore storage quota
+  }
+}
+
+export function loadHapticsEnabled(): boolean {
+  try {
+    const raw = localStorage.getItem(STORAGE_HAPTICS_KEY);
+    if (raw === null) return true;
+    return raw === '1';
+  } catch {
+    return true;
+  }
+}
+
+export function saveHapticsEnabled(enabled: boolean): void {
+  try {
+    localStorage.setItem(STORAGE_HAPTICS_KEY, enabled ? '1' : '0');
+  } catch {
+    // ignore storage quota
+  }
+}

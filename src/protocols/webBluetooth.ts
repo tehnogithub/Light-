@@ -1,6 +1,7 @@
 import type { ProtocolId } from '../types';
 import { aes128DecryptBlock } from './aes128';
 import { ALL_OPTIONAL_SERVICE_UUIDS, PROTOCOL_SPECS, bytesToHex } from './encoders';
+import { getCurrentLang, type Language } from '../i18n';
 
 // Lightweight Web Bluetooth typings so TypeScript compiles cleanly without @types/web-bluetooth
 interface BleCharacteristic {
@@ -88,15 +89,20 @@ export function isWebBluetoothSupported(): boolean {
   return Boolean((navigator as NavigatorWithBluetooth).bluetooth);
 }
 
-export function getBluetoothUnavailableReason(): string {
+export function getBluetoothUnavailableReason(lang: Language = getCurrentLang()): string {
+  const isEn = lang === 'en';
   if (typeof window === 'undefined') {
-    return 'Браузерное окружение недоступно.';
+    return isEn ? 'Browser environment is unavailable.' : 'Браузерное окружение недоступно.';
   }
   if (!window.isSecureContext) {
-    return 'Web Bluetooth работает только по защищённому соединению HTTPS.';
+    return isEn
+      ? 'Web Bluetooth requires a secure HTTPS connection.'
+      : 'Web Bluetooth работает только по защищённому соединению HTTPS.';
   }
   if (!isWebBluetoothSupported()) {
-    return 'Этот браузер не поддерживает прямой поиск Bluetooth. Откройте страницу в Chrome, Edge или Opera (на iOS — в браузере Bluefy).';
+    return isEn
+      ? 'This browser does not support direct Bluetooth scanning. Open this page in Chrome, Edge, or Opera (or Bluefy on iOS).'
+      : 'Этот браузер не поддерживает прямой поиск Bluetooth. Откройте страницу в Chrome, Edge или Opera (на iOS — в браузере Bluefy).';
   }
   return '';
 }
@@ -109,7 +115,8 @@ export function isEmbeddedIframe(): boolean {
   }
 }
 
-export function formatBluetoothError(err: unknown): string {
+export function formatBluetoothError(err: unknown, lang: Language = getCurrentLang()): string {
+  const isEn = lang === 'en';
   const raw = err instanceof Error ? err.message : String(err ?? '');
   const lower = raw.toLowerCase();
 
@@ -117,15 +124,21 @@ export function formatBluetoothError(err: unknown): string {
     return '';
   }
   if (lower.includes('permissions policy') || lower.includes('disallowed by')) {
-    return 'Встроенное окно предпросмотра блокирует доступ к Bluetooth. Откройте приложение в отдельной вкладке Chrome/Edge (или Bluefy на iOS), чтобы запустить поиск лент.';
+    return isEn
+      ? 'The embedded preview frame blocks Bluetooth access. Open this app in a standalone Chrome/Edge tab (or Bluefy on iOS) to scan for strips.'
+      : 'Встроенное окно предпросмотра блокирует доступ к Bluetooth. Откройте приложение в отдельной вкладке Chrome/Edge (или Bluefy на iOS), чтобы запустить поиск лент.';
   }
   if (lower.includes('bluetooth adapter not available') || lower.includes('not found')) {
-    return 'Bluetooth-адаптер не найден или выключен. Включите Bluetooth на устройстве и повторите поиск.';
+    return isEn
+      ? 'Bluetooth adapter is unavailable or turned off. Enable Bluetooth on your device and try again.'
+      : 'Bluetooth-адаптер не найден или выключен. Включите Bluetooth на устройстве и повторите поиск.';
   }
   if (lower.includes('connection attempt failed') || lower.includes('gatt server is disconnected')) {
-    return 'Не удалось подключиться к контроллеру. Убедитесь, что лента включена в розетку и родное приложение (Lotus / Magic / ideal LED+) закрыто.';
+    return isEn
+      ? 'Could not connect to the controller. Make sure the strip is powered on and the native app (Lotus / Magic / ideal LED+) is closed.'
+      : 'Не удалось подключиться к контроллеру. Убедитесь, что лента включена в розетку и родное приложение (Lotus / Magic / ideal LED+) закрыто.';
   }
-  return raw || 'Не удалось подключить устройство. Попробуйте ещё раз.';
+  return raw || (isEn ? 'Failed to connect the device. Please try again.' : 'Не удалось подключить устройство. Попробуйте ещё раз.');
 }
 
 function detectProtocol(deviceName: string, charUuid: string, serviceUuid: string): ProtocolId {
@@ -173,7 +186,11 @@ async function setupGattConnection(
   onDisconnected: (id: string) => void,
 ): Promise<ConnectResult> {
   if (!device.gatt) {
-    throw new Error('Выбранное устройство не поддерживает GATT-соединение.');
+    throw new Error(
+      getCurrentLang() === 'en'
+        ? 'The selected device does not support GATT connections.'
+        : 'Выбранное устройство не поддерживает GATT-соединение.',
+    );
   }
 
   const server = await device.gatt.connect();
@@ -232,11 +249,14 @@ async function setupGattConnection(
   if (!finalChar) {
     server.disconnect();
     throw new Error(
-      'У устройства не найдена характеристика для записи команд. Проверьте, что это именно контроллер LED-ленты.',
+      getCurrentLang() === 'en'
+        ? 'No writable command characteristic found. Make sure this is an LED strip controller.'
+        : 'У устройства не найдена характеристика для записи команд. Проверьте, что это именно контроллер LED-ленты.',
     );
   }
 
-  const bleDeviceName = device.name || 'LED-контроллер';
+  const bleDeviceName =
+    device.name || (getCurrentLang() === 'en' ? 'LED Controller' : 'LED-контроллер');
   const resolvedProtocol: ProtocolId =
     preferredProtocol === 'auto'
       ? detectProtocol(bleDeviceName, finalChar.uuid, finalServiceUuid)
@@ -383,7 +403,11 @@ export async function writeBytesToStrip(id: string, bytes: Uint8Array, protocolH
             await tryWithoutResp();
             return;
           }
-          throw new Error('Контроллер ideal LED+ отклонил запись команды.');
+          throw new Error(
+            getCurrentLang() === 'en'
+              ? 'The ideal LED+ controller rejected the command write.'
+              : 'Контроллер ideal LED+ отклонил запись команды.',
+          );
         }
       }
       await tryWithoutResp();
@@ -395,7 +419,13 @@ export async function writeBytesToStrip(id: string, bytes: Uint8Array, protocolH
         await tryWithoutResp();
       } catch {
         if (ch.properties.write) await tryWithResp();
-        else throw new Error('Не удалось записать команду без ответа.');
+        else {
+          throw new Error(
+            getCurrentLang() === 'en'
+              ? 'Failed to write command without response.'
+              : 'Не удалось записать команду без ответа.',
+          );
+        }
       }
     } else if (ch.properties.write) {
       await tryWithResp();
@@ -436,7 +466,7 @@ export async function sendIdealRainbowPalette(
       usedDataChar: false,
       hasNotifyChar: false,
       gotAck: false,
-      errorMessage: 'Лента не подключена.',
+      errorMessage: getCurrentLang() === 'en' ? 'Strip is not connected.' : 'Лента не подключена.',
     };
   }
 
@@ -556,7 +586,9 @@ export async function sendIdealRainbowPalette(
       gotAck,
       replyText,
       replyHex,
-      errorMessage: formatBluetoothError(err) || 'Ошибка отправки палитры.',
+      errorMessage:
+        formatBluetoothError(err) ||
+        (getCurrentLang() === 'en' ? 'Failed to send palette.' : 'Ошибка отправки палитры.'),
     };
   }
 }

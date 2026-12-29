@@ -1,4 +1,24 @@
-import type { RGB } from '../types';
+import type { RGB, RgbOrder } from '../types';
+
+export const RGB_ORDERS: ReadonlyArray<RgbOrder> = ['RGB', 'RBG', 'GRB', 'GBR', 'BRG', 'BGR'];
+
+export function applyRgbOrder(rgb: RGB, order: RgbOrder = 'RGB'): RGB {
+  switch (order) {
+    case 'RBG':
+      return { r: rgb.r, g: rgb.b, b: rgb.g };
+    case 'GRB':
+      return { r: rgb.g, g: rgb.r, b: rgb.b };
+    case 'GBR':
+      return { r: rgb.g, g: rgb.b, b: rgb.r };
+    case 'BRG':
+      return { r: rgb.b, g: rgb.r, b: rgb.g };
+    case 'BGR':
+      return { r: rgb.b, g: rgb.g, b: rgb.r };
+    case 'RGB':
+    default:
+      return rgb;
+  }
+}
 
 export interface HSV {
   h: number; // 0..360

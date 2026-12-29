@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RGB } from '../types';
 import { clamp, hsvToRgb, rgbToHsv } from '../utils/color';
+import { useLanguage } from '../i18n';
 
 interface ColorWheelProps {
   color: RGB;
@@ -11,6 +12,7 @@ interface ColorWheelProps {
 }
 
 export function ColorWheel({ color, brightness, power, onChange, size = 252 }: ColorWheelProps) {
+  const { t } = useLanguage();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const draggingRef = useRef(false);
   const [knobPos, setKnobPos] = useState<{ x: number; y: number }>({ x: size / 2, y: size / 2 });
@@ -129,7 +131,7 @@ export function ColorWheel({ color, brightness, power, onChange, size = 252 }: C
         ref={canvasRef}
         role="slider"
         tabIndex={0}
-        aria-label="Цветовой круг для выбора оттенка LED-ленты"
+        aria-label={t('Цветовой круг для выбора оттенка LED-ленты', 'Color wheel to pick LED strip hue')}
         aria-valuetext={`RGB ${color.r}, ${color.g}, ${color.b}`}
         style={{ width: size, height: size, opacity: brightnessOpacity }}
         className="relative block rounded-full cursor-crosshair transition-opacity duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:ring-offset-4 focus-visible:ring-offset-[#12151D]"

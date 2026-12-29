@@ -1,6 +1,9 @@
-import { Link2, Link2Off, Trash2, X } from 'lucide-react';
-import type { IdealBrightnessMode, LedStrip, ProtocolId } from '../types';
+import { useEffect, useState } from 'react';
+import { ChevronDown, ChevronUp, Link2, Link2Off, Trash2, X } from 'lucide-react';
+import type { IdealBrightnessMode, LedStrip, ProtocolId, RGB, RgbOrder } from '../types';
 import { ALL_PROTOCOL_IDS, IDEAL_MULT_EFFECTS, PROTOCOL_SPECS } from '../protocols/encoders';
+import { RGB_ORDERS } from '../utils/color';
+import { IDEAL_MULT_LABELS, useLanguage } from '../i18n';
 
 export type IdealTestVariant =
   | 't1-on'
@@ -29,12 +32,21 @@ interface DeviceSettingsModalProps {
   onRename: (id: string, name: string) => void;
   onUpdateRoom: (id: string, room: string) => void;
   onUpdateProtocol: (id: string, protocol: ProtocolId) => void;
+  onUpdateRgbOrder: (id: string, rgbOrder: RgbOrder) => void;
+  onTestChannelColor: (strip: LedStrip, color: RGB, label: string) => Promise<void>;
   onUpdateIdealBrightnessMode: (id: string, mode: IdealBrightnessMode) => void;
+  onUpdateAutoRestore: (id: string, enabled: boolean) => void;
   onReconnect: (strip: LedStrip) => Promise<void>;
   onDisconnect: (id: string) => void;
   onRemove: (id: string) => void;
   onTestIdealCommand: (strip: LedStrip, variant: IdealTestVariant) => Promise<void>;
 }
+
+const CHANNEL_TEST_COLORS: ReadonlyArray<{ ru: string; en: string; rgb: RGB; dotClass: string }> = [
+  { ru: 'Красный', en: 'Red', rgb: { r: 255, g: 0, b: 0 }, dotClass: 'bg-rose-500' },
+  { ru: 'Зелёный', en: 'Green', rgb: { r: 0, g: 255, b: 0 }, dotClass: 'bg-emerald-500' },
+  { ru: 'Синий', en: 'Blue', rgb: { r: 0, g: 0, b: 255 }, dotClass: 'bg-blue-500' },
+];
 
 export function DeviceSettingsModal({
   strip,
@@ -43,15 +55,27 @@ export function DeviceSettingsModal({
   onRename,
   onUpdateRoom,
   onUpdateProtocol,
+  onUpdateRgbOrder,
+  onTestChannelColor,
   onUpdateIdealBrightnessMode,
+  onUpdateAutoRestore,
   onReconnect,
   onDisconnect,
   onRemove,
   onTestIdealCommand,
 }: DeviceSettingsModalProps) {
+  const { lang, t } = useLanguage();
+  const [showIdealDiag, setShowIdealDiag] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  useEffect(() => {
+    setConfirmDelete(false);
+  }, [strip?.id]);
+
   if (!strip) return null;
 
   const isIdeal = strip.protocol === 'ideal-t1' || strip.protocol === 'ideal-t2';
+  const currentOrder: RgbOrder = strip.rgbOrder ?? 'RGB';
 
   return (
     <div
@@ -67,7 +91,7 @@ export function DeviceSettingsModal({
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 id="device-settings-title" className="text-lg font-semibold text-slate-100">
-              Настройки ленты
+              {t('Настройки ленты', 'Strip settings')}
             </h2>
             {strip.bleDeviceName && (
               <p className="mt-0.5 text-xs font-mono text-slate-500">
@@ -78,7 +102,7 @@ export function DeviceSettingsModal({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Закрыть"
+            aria-label={t('Закрыть', 'Close')}
             className="p-2 -mr-2 -mt-1 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-white/[0.06] transition-colors"
           >
             <X className="w-4 h-4" />
@@ -87,30 +111,35 @@ export function DeviceSettingsModal({
 
         <div className="space-y-4">
           <label className="block space-y-1.5">
-            <span className="text-xs font-medium text-slate-400">Название</span>
+            <span className="text-xs font-medium text-slate-400">{t('Название', 'Name')}</span>
             <input
               type="text"
               value={strip.name}
               onChange={(e) => onRename(strip.id, e.target.value)}
-              placeholder="Например, Потолок"
-              className="w-full rounded-xl border border-white/[0.1] bg-[#0B0D12] px-3.5 py-2.5 text-sm text-slate-100 focus:border-white/30 focus:outline-none"
-            />
-          </label>
-
-          <label className="block space-y-1.5">
-            <span className="text-xs font-medium text-slate-400">Комната или зона</span>
-            <input
-              type="text"
-              value={strip.room}
-              onChange={(e) => onUpdateRoom(strip.id, e.target.value)}
-              placeholder="Например, Спальня"
+              placeholder={t('Например, Потолок', 'e.g. Ceiling')}
               className="w-full rounded-xl border border-white/[0.1] bg-[#0B0D12] px-3.5 py-2.5 text-sm text-slate-100 focus:border-white/30 focus:outline-none"
             />
           </label>
 
           <label className="block space-y-1.5">
             <span className="text-xs font-medium text-slate-400">
-              Тип контроллера (если лента не реагирует — попробуйте другой)
+              {t('Комната или зона', 'Room or zone')}
+            </span>
+            <input
+              type="text"
+              value={strip.room}
+              onChange={(e) => onUpdateRoom(strip.id, e.target.value)}
+              placeholder={t('Например, Спальня', 'e.g. Bedroom')}
+              className="w-full rounded-xl border border-white/[0.1] bg-[#0B0D12] px-3.5 py-2.5 text-sm text-slate-100 focus:border-white/30 focus:outline-none"
+            />
+          </label>
+
+          <label className="block space-y-1.5">
+            <span className="text-xs font-medium text-slate-400">
+              {t(
+                'Тип контроллера (если лента не реагирует — попробуйте другой)',
+                'Controller protocol (try another if strip does not respond)',
+              )}
             </span>
             <select
               value={strip.protocol}
@@ -125,10 +154,52 @@ export function DeviceSettingsModal({
             </select>
           </label>
 
+          {/* RGB Channel Order selector + quick visual check */}
+          <div className="space-y-2 rounded-xl border border-white/[0.08] bg-[#0E1118] p-3.5">
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium text-slate-300">
+                {t('Порядок каналов RGB', 'RGB channel order')}
+              </span>
+              <select
+                value={currentOrder}
+                onChange={(e) => onUpdateRgbOrder(strip.id, e.target.value as RgbOrder)}
+                className="w-full rounded-lg border border-white/[0.1] bg-[#0B0D12] px-3 py-2 font-mono text-xs text-slate-100 focus:border-white/30 focus:outline-none"
+              >
+                {RGB_ORDERS.map((order) => (
+                  <option key={order} value={order}>
+                    {order === 'RGB' ? t('RGB (стандарт)', 'RGB (default)') : order}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="text-[11px] leading-relaxed text-slate-500">
+              {t(
+                'Если красный, зелёный и синий перепутаны на самой ленте — проверьте кнопками ниже и подберите порядок.',
+                'If red, green, and blue are swapped on the strip, test below and choose the matching order.',
+              )}
+            </p>
+            <div className="grid grid-cols-3 gap-1.5">
+              {CHANNEL_TEST_COLORS.map((tc) => {
+                const label = lang === 'en' ? tc.en : tc.ru;
+                return (
+                  <button
+                    key={tc.ru}
+                    type="button"
+                    onClick={() => void onTestChannelColor(strip, tc.rgb, label)}
+                    className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-white/[0.06] text-slate-200 hover:bg-white/[0.12] transition-colors"
+                  >
+                    <span className={`w-2 h-2 rounded-full ${tc.dotClass}`} />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {strip.protocol === 'ideal-t2' && (
             <label className="block space-y-1.5">
               <span className="text-xs font-medium text-slate-400">
-                Способ регулировки яркости (ideal LED+ T2)
+                {t('Способ регулировки яркости (ideal LED+ T2)', 'Brightness mode (ideal LED+ T2)')}
               </span>
               <select
                 value={strip.idealBrightnessMode ?? 'light'}
@@ -137,13 +208,33 @@ export function DeviceSettingsModal({
                 }
                 className="w-full rounded-xl border border-white/[0.1] bg-[#0B0D12] px-3.5 py-2.5 text-sm text-slate-100 focus:border-white/30 focus:outline-none"
               >
-                <option value="light">Отдельная команда LIGHT (рекомендуется)</option>
-                <option value="byte7">SGLS: байт 7</option>
-                <option value="rgb">SGLS: масштабировать RGB</option>
-                <option value="byte15">SGLS: байт 15 (вместо насыщенности)</option>
+                <option value="light">{t('Отдельная команда LIGHT (рекомендуется)', 'Separate LIGHT command (recommended)')}</option>
+                <option value="byte7">{t('SGLS: байт 7', 'SGLS: byte 7')}</option>
+                <option value="rgb">{t('SGLS: масштабировать RGB', 'SGLS: scale RGB')}</option>
+                <option value="byte15">{t('SGLS: байт 15 (вместо насыщенности)', 'SGLS: byte 15')}</option>
               </select>
             </label>
           )}
+
+          <label className="flex items-start gap-3 rounded-xl border border-white/[0.08] bg-[#0E1118] p-3.5 cursor-pointer hover:border-white/[0.16] transition-colors select-none">
+            <input
+              type="checkbox"
+              checked={strip.autoRestoreOnConnect !== false}
+              onChange={(e) => onUpdateAutoRestore(strip.id, e.target.checked)}
+              className="mt-0.5 rounded border-white/25 bg-[#0B0D12] accent-slate-100 w-4 h-4 shrink-0"
+            />
+            <span className="space-y-0.5">
+              <span className="block text-xs font-medium text-slate-200">
+                {t('Автовосстановление режима при подключении', 'Auto-restore mode on reconnect')}
+              </span>
+              <span className="block text-[11px] leading-relaxed text-slate-500">
+                {t(
+                  'При повторном подключении сразу отправлять сохранённый цвет, яркость, эффект и скорость.',
+                  'Automatically re-send saved power, color, brightness, effect, and speed when reconnecting.',
+                )}
+              </span>
+            </span>
+          </label>
 
           {(strip.serviceUuid || strip.characteristicUuid) && (
             <div className="rounded-xl border border-white/[0.06] bg-[#0B0D12] p-3 space-y-1 text-[11px] font-mono text-slate-400 break-all">
@@ -152,104 +243,133 @@ export function DeviceSettingsModal({
             </div>
           )}
 
+          {/* Collapsible ideal LED+ diagnostic section */}
           {isIdeal && (
-            <div className="rounded-xl border border-white/[0.08] bg-[#0E1118] p-3.5 space-y-3">
-              <div className="space-y-1">
-                <div className="text-xs font-medium text-slate-300">
-                  Быстрая проверка прошивки ideal LED+
-                </div>
-                <p className="text-[11px] leading-relaxed text-slate-500">
-                  Если лента не откликается — нажмите кнопки ниже и выберите тип (T1 или T2), на который она сработала.
-                </p>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => void onTestIdealCommand(strip, 't2-on')}
-                  className="px-2.5 py-2 rounded-lg text-xs font-medium bg-white/[0.07] text-slate-200 hover:bg-white/[0.14] transition-colors"
-                >
-                  T2: Вкл (TURN)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void onTestIdealCommand(strip, 't2-red')}
-                  className="px-2.5 py-2 rounded-lg text-xs font-medium bg-white/[0.07] text-slate-200 hover:bg-white/[0.14] transition-colors"
-                >
-                  T2: Красный (SGLS)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void onTestIdealCommand(strip, 't1-on')}
-                  className="px-2.5 py-2 rounded-lg text-xs font-medium bg-white/[0.07] text-slate-200 hover:bg-white/[0.14] transition-colors"
-                >
-                  T1: Вкл (LEDON)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void onTestIdealCommand(strip, 't1-red')}
-                  className="px-2.5 py-2 rounded-lg text-xs font-medium bg-white/[0.07] text-slate-200 hover:bg-white/[0.14] transition-colors"
-                >
-                  T1: Красный (COLO)
-                </button>
-              </div>
-              <div className="pt-2 border-t border-white/[0.06] space-y-2">
-                <p className="text-[11px] leading-relaxed text-slate-500">
-                  Проверка яркости 25%: нажмите по очереди и выберите выше тот способ, на котором лента реально притухнет.
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void onTestIdealCommand(strip, 't2-brt-byte7')}
-                    className="px-2.5 py-2 rounded-lg text-xs font-medium bg-white/[0.07] text-slate-200 hover:bg-white/[0.14] transition-colors"
-                  >
-                    25%: SGLS байт 7
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void onTestIdealCommand(strip, 't2-brt-rgb')}
-                    className="px-2.5 py-2 rounded-lg text-xs font-medium bg-white/[0.07] text-slate-200 hover:bg-white/[0.14] transition-colors"
-                  >
-                    25%: RGB-масштаб
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void onTestIdealCommand(strip, 't2-brt-light')}
-                    className="px-2.5 py-2 rounded-lg text-xs font-medium bg-white/[0.07] text-slate-200 hover:bg-white/[0.14] transition-colors"
-                  >
-                    25%: Команда LIGHT
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void onTestIdealCommand(strip, 't2-brt-byte15')}
-                    className="px-2.5 py-2 rounded-lg text-xs font-medium bg-white/[0.07] text-slate-200 hover:bg-white/[0.14] transition-colors"
-                  >
-                    25%: SGLS байт 15
-                  </button>
-                </div>
-              </div>
-              {strip.protocol === 'ideal-t2' && (
-                <div className="pt-2 border-t border-white/[0.06] space-y-2">
+            <div className="rounded-xl border border-white/[0.08] bg-[#0E1118] overflow-hidden">
+              <button
+                type="button"
+                aria-expanded={showIdealDiag}
+                onClick={() => setShowIdealDiag((v) => !v)}
+                className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-medium text-slate-300 hover:text-white hover:bg-white/[0.03] transition-colors"
+              >
+                <span>{t('Диагностика прошивки ideal LED+', 'ideal LED+ firmware diagnostics')}</span>
+                {showIdealDiag ? (
+                  <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+                )}
+              </button>
+
+              {showIdealDiag && (
+                <div className="px-3.5 pb-3.5 pt-1 space-y-3 border-t border-white/[0.06]">
                   <p className="text-[11px] leading-relaxed text-slate-500">
-                    Встроенные эффекты ideal LED+ T2 (MULT #0–#9). Для плавного кругового перехода цвет за цветом — #9 Градиент.
+                    {t(
+                      'Если лента не откликается — нажмите кнопки ниже и выберите тип (T1 или T2), на который она сработала.',
+                      'If the strip does not respond, try the buttons below and pick the variant (T1 or T2) that reacts.',
+                    )}
                   </p>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {IDEAL_MULT_EFFECTS.map((eff) => (
-                      <button
-                        key={eff.code}
-                        type="button"
-                        onClick={() =>
-                          void onTestIdealCommand(strip, `t2-mult-${eff.code}` as IdealTestVariant)
-                        }
-                        className={`px-2.5 py-2 rounded-lg text-xs font-medium text-left transition-colors tabular-nums ${
-                          eff.code === 9
-                            ? 'bg-sky-500/20 text-sky-100 border border-sky-400/40 hover:bg-sky-500/30'
-                            : 'bg-white/[0.07] text-slate-200 hover:bg-white/[0.14]'
-                        }`}
-                      >
-                        #{eff.code} {eff.shortLabel}
-                      </button>
-                    ))}
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void onTestIdealCommand(strip, 't2-on')}
+                      className="px-2.5 py-2 rounded-lg text-xs font-medium bg-white/[0.07] text-slate-200 hover:bg-white/[0.14] transition-colors"
+                    >
+                      {t('T2: Вкл (TURN)', 'T2: On (TURN)')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void onTestIdealCommand(strip, 't2-red')}
+                      className="px-2.5 py-2 rounded-lg text-xs font-medium bg-white/[0.07] text-slate-200 hover:bg-white/[0.14] transition-colors"
+                    >
+                      {t('T2: Красный (SGLS)', 'T2: Red (SGLS)')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void onTestIdealCommand(strip, 't1-on')}
+                      className="px-2.5 py-2 rounded-lg text-xs font-medium bg-white/[0.07] text-slate-200 hover:bg-white/[0.14] transition-colors"
+                    >
+                      {t('T1: Вкл (LEDON)', 'T1: On (LEDON)')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void onTestIdealCommand(strip, 't1-red')}
+                      className="px-2.5 py-2 rounded-lg text-xs font-medium bg-white/[0.07] text-slate-200 hover:bg-white/[0.14] transition-colors"
+                    >
+                      {t('T1: Красный (COLO)', 'T1: Red (COLO)')}
+                    </button>
                   </div>
+                  <div className="pt-2 border-t border-white/[0.06] space-y-2">
+                    <p className="text-[11px] leading-relaxed text-slate-500">
+                      {t(
+                        'Проверка яркости 25%: выберите выше тот способ, на котором лента реально притухнет.',
+                        'Brightness 25% test: pick the method above that visibly dims the strip.',
+                      )}
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void onTestIdealCommand(strip, 't2-brt-byte7')}
+                        className="px-2.5 py-2 rounded-lg text-xs font-medium bg-white/[0.07] text-slate-200 hover:bg-white/[0.14] transition-colors"
+                      >
+                        {t('25%: SGLS байт 7', '25%: SGLS byte 7')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void onTestIdealCommand(strip, 't2-brt-rgb')}
+                        className="px-2.5 py-2 rounded-lg text-xs font-medium bg-white/[0.07] text-slate-200 hover:bg-white/[0.14] transition-colors"
+                      >
+                        {t('25%: RGB-масштаб', '25%: RGB scale')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void onTestIdealCommand(strip, 't2-brt-light')}
+                        className="px-2.5 py-2 rounded-lg text-xs font-medium bg-white/[0.07] text-slate-200 hover:bg-white/[0.14] transition-colors"
+                      >
+                        {t('25%: Команда LIGHT', '25%: LIGHT cmd')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void onTestIdealCommand(strip, 't2-brt-byte15')}
+                        className="px-2.5 py-2 rounded-lg text-xs font-medium bg-white/[0.07] text-slate-200 hover:bg-white/[0.14] transition-colors"
+                      >
+                        {t('25%: SGLS байт 15', '25%: SGLS byte 15')}
+                      </button>
+                    </div>
+                  </div>
+                  {strip.protocol === 'ideal-t2' && (
+                    <div className="pt-2 border-t border-white/[0.06] space-y-2">
+                      <p className="text-[11px] leading-relaxed text-slate-500">
+                        {t(
+                          'Встроенные эффекты ideal LED+ T2 (MULT #0–#9). Для плавного кругового перехода — #9 Градиент.',
+                          'Built-in ideal LED+ T2 modes (MULT #0–#9). Use #9 Gradient for smooth circular flow.',
+                        )}
+                      </p>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {IDEAL_MULT_EFFECTS.map((eff) => {
+                          const label =
+                            lang === 'en'
+                              ? (IDEAL_MULT_LABELS[eff.code]?.shortEn ?? eff.shortLabel)
+                              : (IDEAL_MULT_LABELS[eff.code]?.shortRu ?? eff.shortLabel);
+                          return (
+                            <button
+                              key={eff.code}
+                              type="button"
+                              onClick={() =>
+                                void onTestIdealCommand(strip, `t2-mult-${eff.code}` as IdealTestVariant)
+                              }
+                              className={`px-2.5 py-2 rounded-lg text-xs font-medium text-left transition-colors tabular-nums ${
+                                eff.code === 9
+                                  ? 'bg-sky-500/20 text-sky-100 border border-sky-400/40 hover:bg-sky-500/30'
+                                  : 'bg-white/[0.07] text-slate-200 hover:bg-white/[0.14]'
+                              }`}
+                            >
+                              #{eff.code} {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -257,42 +377,70 @@ export function DeviceSettingsModal({
         </div>
 
         <div className="pt-3 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
-          {strip.connectionType === 'ble' ? (
-            strip.connected ? (
-              <button
-                type="button"
-                onClick={() => onDisconnect(strip.id)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-300 bg-white/[0.06] hover:bg-white/[0.1] transition-colors"
-              >
-                <Link2Off className="w-3.5 h-3.5" />
-                <span>Отключить</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={isReconnecting}
-                onClick={() => void onReconnect(strip)}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-amber-200 bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-50 transition-colors"
-              >
-                <Link2 className="w-3.5 h-3.5" />
-                <span>{isReconnecting ? 'Подключение...' : 'Подключить'}</span>
-              </button>
-            )
-          ) : (
-            <span className="text-xs text-slate-500">Демо-лента</span>
-          )}
+          {!confirmDelete ? (
+            <>
+              {strip.connectionType === 'ble' ? (
+                strip.connected ? (
+                  <button
+                    type="button"
+                    onClick={() => onDisconnect(strip.id)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-300 bg-white/[0.06] hover:bg-white/[0.1] transition-colors"
+                  >
+                    <Link2Off className="w-3.5 h-3.5" />
+                    <span>{t('Отключить', 'Disconnect')}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isReconnecting}
+                    onClick={() => void onReconnect(strip)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-amber-200 bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-50 transition-colors"
+                  >
+                    <Link2 className="w-3.5 h-3.5" />
+                    <span>
+                      {isReconnecting ? t('Подключение...', 'Connecting...') : t('Подключить', 'Connect')}
+                    </span>
+                  </button>
+                )
+              ) : (
+                <span className="text-xs text-slate-500">{t('Демо-лента', 'Demo strip')}</span>
+              )}
 
-          <button
-            type="button"
-            onClick={() => {
-              onRemove(strip.id);
-              onClose();
-            }}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-rose-400 hover:bg-rose-500/10 transition-colors"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Удалить</span>
-          </button>
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-rose-400 hover:bg-rose-500/10 transition-colors"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{t('Удалить', 'Remove')}</span>
+              </button>
+            </>
+          ) : (
+            <div className="w-full flex flex-wrap items-center justify-between gap-2 rounded-xl bg-rose-500/10 border border-rose-500/25 px-3 py-2">
+              <span className="text-xs font-medium text-rose-200">
+                {t('Точно удалить ленту?', 'Remove this strip?')}
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(false)}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-300 hover:text-white transition-colors"
+                >
+                  {t('Отмена', 'Cancel')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onRemove(strip.id);
+                    onClose();
+                  }}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-500 text-white hover:bg-rose-400 transition-colors"
+                >
+                  {t('Удалить', 'Delete')}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

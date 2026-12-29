@@ -19,6 +19,8 @@ export type ScheduleAction = 'on' | 'off';
 
 export type MusicPaletteMode = 'single' | 'spectrum' | 'pulse';
 
+export type MusicBandMode = 'bass' | 'vocal' | 'full';
+
 export interface ScheduleItem {
   id: string;
   name: string;
@@ -30,6 +32,7 @@ export interface ScheduleItem {
   brightness?: number;
   color?: RGB;
   effect?: EffectId;
+  sceneId?: string;
   lastTriggeredKey?: string;
 }
 
@@ -42,6 +45,16 @@ export interface SleepTimerState {
   initialBrightnessMap: Record<string, number>;
 }
 
+export interface SunriseState {
+  active: boolean;
+  endsAt: number; // timestamp ms
+  totalSeconds: number;
+  targetBrightness: number;
+  targetColor: RGB;
+  useWarmPreset: boolean;
+  targetIds: string[]; // empty = all strips
+}
+
 export interface RGB {
   r: number;
   g: number;
@@ -51,6 +64,20 @@ export interface RGB {
 export type IdealBrightnessMode = 'byte7' | 'rgb' | 'light' | 'byte15';
 
 export type IdealMultMode = 'short' | 'palette';
+
+export type RgbOrder = 'RGB' | 'RBG' | 'GRB' | 'GBR' | 'BRG' | 'BGR';
+
+export interface EffectBookmark {
+  id: string;
+  name: string;
+  protocol: ProtocolId;
+  direction: RainbowDirection;
+  speed?: number;
+  idealMultCode?: number;
+  idealMultMode?: IdealMultMode;
+  magicModeSubtype?: 3 | 6;
+  magicEffectCode?: number;
+}
 
 export interface LedStrip {
   id: string;
@@ -65,6 +92,7 @@ export interface LedStrip {
   brightness: number; // 1..100
   effect: EffectId;
   speed: number; // 1..100
+  rgbOrder?: RgbOrder;
   idealBrightnessMode?: IdealBrightnessMode;
   idealMultMode?: IdealMultMode;
   rainbowDirection?: RainbowDirection;
@@ -75,6 +103,7 @@ export interface LedStrip {
   bleDeviceName?: string;
   serviceUuid?: string;
   characteristicUuid?: string;
+  autoRestoreOnConnect?: boolean;
   lastError?: string;
   isBusy?: boolean;
 }
@@ -89,6 +118,9 @@ export interface LedScene {
   speed: number;
   rainbowDirection?: RainbowDirection;
   idealRainbowMultCode?: number;
+  magicModeSubtype?: 3 | 6;
+  magicEffectCode?: number;
+  pinned?: boolean;
   isPreset?: boolean;
 }
 

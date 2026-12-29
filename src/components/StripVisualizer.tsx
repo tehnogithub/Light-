@@ -1,5 +1,6 @@
 import type { EffectId, LedStrip, RainbowDirection } from '../types';
 import { rgbCss } from '../utils/color';
+import { localizeDefaultText, useLanguage } from '../i18n';
 
 interface StripVisualizerProps {
   strips: LedStrip[];
@@ -64,10 +65,15 @@ function getAnimationStyle(
 }
 
 export function StripVisualizer({ strips }: StripVisualizerProps) {
+  const { lang, t } = useLanguage();
+
   if (strips.length === 0) {
     return (
       <div className="rounded-xl border border-white/[0.08] bg-[#10131A] px-5 py-6 text-center text-sm text-slate-400">
-        Выберите хотя бы одну ленту в списке слева, чтобы увидеть предварительный просмотр свечения.
+        {t(
+          'Выберите хотя бы одну ленту в списке слева, чтобы увидеть предварительный просмотр свечения.',
+          'Select at least one strip to preview its live glow.',
+        )}
       </div>
     );
   }
@@ -85,12 +91,14 @@ export function StripVisualizer({ strips }: StripVisualizerProps) {
           <div key={strip.id} className="space-y-1.5">
             <div className="flex items-center justify-between gap-4 text-xs text-slate-400">
               <div className="flex items-center gap-2 min-w-0">
-                <span className="font-medium text-slate-200 truncate">{strip.name}</span>
+                <span className="font-medium text-slate-200 truncate">
+                  {localizeDefaultText(strip.name, lang)}
+                </span>
                 <span aria-hidden="true" className="text-slate-600">·</span>
-                <span className="truncate">{strip.room}</span>
+                <span className="truncate">{localizeDefaultText(strip.room, lang)}</span>
               </div>
               <span className="font-mono tabular-nums whitespace-nowrap shrink-0 text-slate-400">
-                {strip.power ? `${strip.brightness}%` : 'Выкл'}
+                {strip.power ? `${strip.brightness}%` : t('Выкл', 'Off')}
               </span>
             </div>
 
@@ -138,7 +146,9 @@ export function StripVisualizer({ strips }: StripVisualizerProps) {
       })}
       {strips.length > 4 && (
         <p className="text-xs text-slate-500">
-          И ещё {strips.length - 4} {strips.length - 4 === 1 ? 'лента' : 'ленты'} синхронизируются с тем же сигналом.
+          {lang === 'en'
+            ? `+${strips.length - 4} more strip${strips.length - 4 === 1 ? '' : 's'} synced with the same signal.`
+            : `И ещё ${strips.length - 4} ${strips.length - 4 === 1 ? 'лента' : 'ленты'} синхронизируются с тем же сигналом.`}
         </p>
       )}
     </div>

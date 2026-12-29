@@ -20,16 +20,24 @@ import {
   isWebBluetoothSupported,
 } from '../protocols/webBluetooth';
 import { rgbCss } from '../utils/color';
+import { localizeDefaultText, useLanguage } from '../i18n';
 
 interface DevicesHomeProps {
   strips: LedStrip[];
   isScanning: boolean;
   scanError: string | null;
   reconnectingId: string | null;
+  autoOpenLast: boolean;
+  hapticsEnabled: boolean;
+  onToggleAutoOpenLast: (enabled: boolean) => void;
+  onToggleHapticsEnabled: (enabled: boolean) => void;
   onScan: () => Promise<void>;
   onOpenStrip: (id: string) => void;
   onOpenGroup: () => void;
   onTogglePower: (id: string) => void;
+  onToggleRoomPower: (room: string, nextPower: boolean) => void;
+  onRoomBrightnessChange: (room: string, brightness: number) => void;
+  onTurnOffAll: () => void;
   onReconnect: (strip: LedStrip) => Promise<void>;
   onOpenSettings: (strip: LedStrip) => void;
   onDisconnectAll: () => void;
@@ -42,34 +50,49 @@ export function DevicesHome({
   isScanning,
   scanError,
   reconnectingId,
+  autoOpenLast,
+  hapticsEnabled,
+  onToggleAutoOpenLast,
+  onToggleHapticsEnabled,
   onScan,
   onOpenStrip,
   onOpenGroup,
   onTogglePower,
+  onToggleRoomPower,
+  onRoomBrightnessChange,
+  onTurnOffAll,
   onReconnect,
   onOpenSettings,
   onDisconnectAll,
   onLoadDemo,
   onClearDemo,
 }: DevicesHomeProps) {
+  const { lang, t } = useLanguage();
   const [query, setQuery] = useState('');
+  const [selectedRoom, setSelectedRoom] = useState<string>('all');
   const [copied, setCopied] = useState(false);
 
   const bleSupported = isWebBluetoothSupported();
-  const bleReason = getBluetoothUnavailableReason();
+  const bleReason = getBluetoothUnavailableReason(lang);
   const embedded = isEmbeddedIframe();
   const hasDemo = strips.some((s) => s.connectionType === 'virtual');
+  const anyOn = strips.some((s) => s.power);
 
-  const filtered = query.trim()
-    ? strips.filter((s) => {
-        const q = query.trim().toLowerCase();
-        return (
-          s.name.toLowerCase().includes(q) ||
-          s.room.toLowerCase().includes(q) ||
-          PROTOCOL_SPECS[s.protocol].shortName.toLowerCase().includes(q)
-        );
-      })
-    : strips;
+  const rooms = Array.from(
+    new Set(strips.map((s) => s.room.trim()).filter((r) => r.length > 0)),
+  );
+  const effectiveRoom = selectedRoom !== 'all' && !rooms.includes(selectedRoom) ? 'all' : selectedRoom;
+
+  const filtered = strips.filter((s) => {
+    if (effectiveRoom !== 'all' && s.room.trim() !== effectiveRoom) return false;
+    if (!query.trim()) return true;
+    const q = query.trim().toLowerCase();
+    return (
+      s.name.toLowerCase().includes(q) ||
+      s.room.toLowerCase().includes(q) ||
+      PROTOCOL_SPECS[s.protocol].shortName.toLowerCase().includes(q)
+    );
+  });
 
   const handleCopyUrl = async () => {
     try {
@@ -81,7 +104,7 @@ export function DevicesHome({
     }
   };
 
-  // Empty state: ultra-clear app-style Bluetooth scan screen
+  // Empty state: clean Bluetooth scan screen
   if (strips.length === 0) {
     return (
       <div className="max-w-xl mx-auto py-8 sm:py-16 flex flex-col items-center text-center space-y-8">
@@ -104,7 +127,7 @@ export function DevicesHome({
             disabled={isScanning || !bleSupported}
             onClick={() => void onScan()}
             className="relative w-28 h-28 rounded-full border border-white/[0.16] bg-[#141923] hover:bg-[#1B2231] hover:border-white/[0.3] active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all flex flex-col items-center justify-center gap-2 shadow-[0_12px_40px_rgba(0,0,0,0.45)]"
-            aria-label="Найти Bluetooth-ленты рядом"
+            aria-label={t('Найти Bluetooth-ленты рядом', 'Scan for nearby Bluetooth strips')}
           >
             {isScanning ? (
               <BluetoothSearching className="w-10 h-10 text-sky-400" />
@@ -116,10 +139,13 @@ export function DevicesHome({
 
         <div className="space-y-2.5">
           <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-100 text-balance">
-            {isScanning ? 'Ищем ленты рядом...' : 'Найдите ваши LED-ленты'}
+            {isScanning ? t('Ищем ленты рядом...', 'Scanning for strips...') : t('Найдите ваши LED-ленты', 'Find your LED strips')}
           </h1>
           <p className="text-sm sm:text-base text-slate-400 leading-relaxed max-w-md mx-auto">
-            Включите ленту, полностью закройте родные приложения и другие вкладки с пультом (пока лента подключена к ним, она невидима для поиска), включите Bluetooth и «Устройства поблизости».
+            {t(
+              'Включите ленту, полностью закройте родные приложения и другие вкладки с пультом (пока лента подключена к ним, она невидима для поиска), включите Bluetooth и «Устройства поблизости».',
+              'Power on your strip, close native apps and other controller tabs (a connected strip is hidden from scan), and enable Bluetooth & Nearby Devices.',
+            )}
           </p>
         </div>
 
@@ -131,7 +157,7 @@ export function DevicesHome({
             className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-3 rounded-xl text-sm font-semibold bg-slate-100 text-[#0B0D12] hover:bg-white disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
           >
             <BluetoothSearching className="w-4 h-4" />
-            <span>{isScanning ? 'Открыт список Bluetooth...' : 'Найти ленту'}</span>
+            <span>{isScanning ? t('Открыт список Bluetooth...', 'Bluetooth picker open...') : t('Найти ленту', 'Scan for strip')}</span>
           </button>
 
           <button
@@ -139,7 +165,7 @@ export function DevicesHome({
             onClick={onLoadDemo}
             className="w-full sm:w-auto px-6 py-3 rounded-xl text-sm font-medium text-slate-300 border border-white/[0.1] bg-[#12151D] hover:bg-[#191E2A] hover:text-white transition-colors whitespace-nowrap"
           >
-            Попробовать демо
+            {t('Попробовать демо', 'Try demo')}
           </button>
         </div>
 
@@ -156,7 +182,7 @@ export function DevicesHome({
                 className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-200 hover:text-white transition-colors"
               >
                 {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copied ? 'Ссылка скопирована' : 'Скопировать ссылку'}</span>
+                <span>{copied ? t('Ссылка скопирована', 'Link copied') : t('Скопировать ссылку', 'Copy link')}</span>
               </button>
             </div>
           </div>
@@ -165,7 +191,10 @@ export function DevicesHome({
         {embedded && bleSupported && !scanError && (
           <div className="w-full rounded-2xl border border-white/[0.08] bg-[#12151D] p-4 text-left flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <p className="text-xs text-slate-400 leading-relaxed">
-              Если браузер не покажет окно Bluetooth внутри предпросмотра — откройте ссылку в отдельной вкладке Chrome/Edge (или Bluefy на iOS).
+              {t(
+                'Если браузер не покажет окно Bluetooth внутри предпросмотра — откройте ссылку в отдельной вкладке Chrome/Edge (или Bluefy на iOS).',
+                'If the Bluetooth picker does not appear inside the preview frame, open this link in a standalone Chrome/Edge tab (or Bluefy on iOS).',
+              )}
             </p>
             <button
               type="button"
@@ -173,7 +202,7 @@ export function DevicesHome({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-200 bg-white/[0.06] hover:bg-white/[0.1] transition-colors whitespace-nowrap shrink-0"
             >
               {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>{copied ? 'Готово' : 'Копировать ссылку'}</span>
+              <span>{copied ? t('Готово', 'Done') : t('Копировать ссылку', 'Copy link')}</span>
             </button>
           </div>
         )}
@@ -181,20 +210,32 @@ export function DevicesHome({
     );
   }
 
-  // Populated Devices Screen (like Lotus Lantern / ideal LED+ home grid)
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-100">
-            Мои устройства
+            {t('Мои устройства', 'My devices')}
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Нажмите на ленту, чтобы настроить её отдельно, или откройте управление группой.
+            {t(
+              'Нажмите на ленту, чтобы настроить её отдельно, или откройте управление группой.',
+              'Tap a strip to control it individually, or open group mode.',
+            )}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {anyOn && (
+            <button
+              type="button"
+              onClick={onTurnOffAll}
+              className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-sm font-medium border border-white/[0.12] bg-[#12151D] text-slate-300 hover:bg-[#191E2A] hover:text-white transition-colors whitespace-nowrap"
+            >
+              <Power className="w-4 h-4 text-rose-400" />
+              <span>{t('Выключить всё', 'All off')}</span>
+            </button>
+          )}
           {strips.some((s) => s.connectionType === 'ble' && s.connected) && (
             <button
               type="button"
@@ -202,7 +243,7 @@ export function DevicesHome({
               className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-sm font-medium border border-white/[0.12] bg-[#12151D] text-slate-300 hover:bg-[#191E2A] hover:text-white transition-colors whitespace-nowrap"
             >
               <Link2Off className="w-4 h-4" />
-              <span>Отключить все</span>
+              <span>{t('Отключить все', 'Disconnect all')}</span>
             </button>
           )}
           {strips.length >= 2 && (
@@ -212,7 +253,7 @@ export function DevicesHome({
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium border border-white/[0.12] bg-[#12151D] text-slate-200 hover:bg-[#191E2A] hover:text-white transition-colors whitespace-nowrap"
             >
               <Layers className="w-4 h-4" />
-              <span>Группой ({strips.length})</span>
+              <span>{t(`Группой (${strips.length})`, `Group (${strips.length})`)}</span>
             </button>
           )}
           <button
@@ -226,7 +267,7 @@ export function DevicesHome({
             ) : (
               <Bluetooth className="w-4 h-4" />
             )}
-            <span>{isScanning ? 'Поиск...' : 'Найти ещё'}</span>
+            <span>{isScanning ? t('Поиск...', 'Scanning...') : t('Найти ещё', 'Add strip')}</span>
           </button>
         </div>
       </div>
@@ -243,21 +284,156 @@ export function DevicesHome({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-amber-100 bg-white/[0.08] hover:bg-white/[0.14] transition-colors whitespace-nowrap shrink-0"
           >
             {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-            <span>{copied ? 'Скопировано' : 'Копировать ссылку'}</span>
+            <span>{copied ? t('Скопировано', 'Copied') : t('Копировать ссылку', 'Copy link')}</span>
           </button>
         </div>
       )}
 
-      {strips.length >= 5 && (
-        <div className="relative max-w-sm">
-          <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Поиск по названию или комнате"
-            className="w-full rounded-xl border border-white/[0.08] bg-[#12151D] pl-9 pr-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:border-white/25 focus:outline-none"
-          />
+      {(rooms.length >= 1 && strips.length >= 2 || strips.length >= 5) && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          {rooms.length >= 1 && strips.length >= 2 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSelectedRoom('all')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
+                  effectiveRoom === 'all'
+                    ? 'bg-slate-100 border-slate-100 text-[#0B0D12]'
+                    : 'bg-[#12151D] border-white/[0.08] text-slate-300 hover:border-white/[0.22]'
+                }`}
+              >
+                {t('Все комнаты', 'All rooms')}
+              </button>
+              {rooms.map((room) => (
+                <button
+                  key={room}
+                  type="button"
+                  onClick={() => setSelectedRoom(room)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
+                    effectiveRoom === room
+                      ? 'bg-slate-100 border-slate-100 text-[#0B0D12]'
+                      : 'bg-[#12151D] border-white/[0.08] text-slate-300 hover:border-white/[0.22]'
+                  }`}
+                >
+                  {localizeDefaultText(room, lang)}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {strips.length >= 5 && (
+            <div className="relative w-full sm:max-w-xs">
+              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={t('Поиск по названию или комнате', 'Search by name or room')}
+                className="w-full rounded-xl border border-white/[0.08] bg-[#12151D] pl-9 pr-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:border-white/25 focus:outline-none"
+              />
+            </div>
+          )}
+        </div>
+      )}
+
+      {effectiveRoom !== 'all' && (() => {
+        const roomStrips = strips.filter((s) => s.room.trim() === effectiveRoom);
+        if (roomStrips.length === 0) return null;
+        const roomAnyOn = roomStrips.some((s) => s.power);
+        const avgBrightness = Math.round(
+          roomStrips.reduce((sum, s) => sum + s.brightness, 0) / roomStrips.length,
+        );
+        return (
+          <div className="rounded-2xl border border-white/[0.08] bg-[#12151D] px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => onToggleRoomPower(effectiveRoom, !roomAnyOn)}
+                className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
+                  roomAnyOn
+                    ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200 hover:bg-emerald-500/25'
+                    : 'bg-[#0B0D12] border-white/[0.12] text-slate-300 hover:text-white'
+                }`}
+              >
+                <Power className="w-3.5 h-3.5" />
+                <span>
+                  {localizeDefaultText(effectiveRoom, lang)}:{' '}
+                  {roomAnyOn ? t('Выкл все', 'Turn off') : t('Вкл все', 'Turn on')}
+                </span>
+              </button>
+              <span className="text-xs text-slate-500 tabular-nums whitespace-nowrap">
+                {t(`${roomStrips.length} шт.`, `${roomStrips.length} strips`)}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-3 sm:w-64">
+              <span className="text-xs text-slate-400 whitespace-nowrap">
+                {t('Яркость', 'Brightness')}
+              </span>
+              <input
+                type="range"
+                min={1}
+                max={100}
+                value={avgBrightness}
+                onChange={(e) => onRoomBrightnessChange(effectiveRoom, Number(e.target.value))}
+                aria-label={t(
+                  `Яркость комнаты ${localizeDefaultText(effectiveRoom, 'ru')}`,
+                  `Room brightness for ${localizeDefaultText(effectiveRoom, 'en')}`,
+                )}
+                className="studio-slider flex-1"
+                style={{
+                  background: `linear-gradient(90deg, #1E2430 0%, #94A3B8 ${avgBrightness}%, #1E2430 ${avgBrightness}%)`,
+                }}
+              />
+              <span className="w-9 text-right font-mono text-xs text-slate-200 tabular-nums">
+                {avgBrightness}%
+              </span>
+            </div>
+          </div>
+        );
+      })()}
+
+      {effectiveRoom === 'all' && rooms.length >= 2 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {rooms.map((room) => {
+            const roomStrips = strips.filter((s) => s.room.trim() === room);
+            const roomAnyOn = roomStrips.some((s) => s.power);
+            const avgBrightness = Math.round(
+              roomStrips.reduce((sum, s) => sum + s.brightness, 0) / Math.max(1, roomStrips.length),
+            );
+            return (
+              <div
+                key={`room-ctrl-${room}`}
+                className="rounded-xl border border-white/[0.07] bg-[#10131A] px-4 py-3 flex items-center justify-between gap-3"
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-slate-200 truncate">
+                    {localizeDefaultText(room, lang)}
+                  </div>
+                  <div className="text-[11px] text-slate-500 tabular-nums">
+                    {roomAnyOn
+                      ? t(`Вкл · ${avgBrightness}%`, `On · ${avgBrightness}%`)
+                      : t('Выключено', 'Off')}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onToggleRoomPower(room, !roomAnyOn)}
+                  aria-label={t(
+                    `${roomAnyOn ? 'Выключить' : 'Включить'} комнату ${localizeDefaultText(room, 'ru')}`,
+                    `${roomAnyOn ? 'Turn off' : 'Turn on'} room ${localizeDefaultText(room, 'en')}`,
+                  )}
+                  className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 border transition-colors ${
+                    roomAnyOn
+                      ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                      : 'bg-[#0B0D12] border-white/[0.1] text-slate-500 hover:text-slate-200'
+                  }`}
+                >
+                  <Power className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            );
+          })}
         </div>
       )}
 
@@ -278,7 +454,6 @@ export function DevicesHome({
                   onClick={() => onOpenStrip(strip.id)}
                   className="flex items-center gap-3.5 text-left min-w-0 flex-1 focus-visible:outline-none"
                 >
-                  {/* Color lamp circle reflecting real strip state */}
                   <span
                     className="w-11 h-11 rounded-full shrink-0 border border-white/15 transition-all"
                     style={{
@@ -295,17 +470,23 @@ export function DevicesHome({
                   />
                   <div className="min-w-0">
                     <div className="text-base font-semibold text-slate-100 truncate">
-                      {strip.name}
+                      {localizeDefaultText(strip.name, lang)}
                     </div>
                     <div className="mt-0.5 text-xs text-slate-400 flex flex-wrap items-center gap-x-1.5">
+                      {strip.room.trim() && (
+                        <>
+                          <span>{localizeDefaultText(strip.room.trim(), lang)}</span>
+                          <span aria-hidden="true" className="text-slate-600">·</span>
+                        </>
+                      )}
                       <span>{spec.shortName}</span>
                       <span aria-hidden="true" className="text-slate-600">·</span>
                       <span className={isBleOffline ? 'text-amber-400' : undefined}>
                         {strip.connectionType === 'virtual'
-                          ? 'Демо'
+                          ? t('Демо', 'Demo')
                           : strip.connected
-                            ? 'Подключено'
-                            : 'Не в сети'}
+                            ? t('Подключено', 'Connected')
+                            : t('Не в сети', 'Offline')}
                       </span>
                     </div>
                   </div>
@@ -314,7 +495,11 @@ export function DevicesHome({
                 <button
                   type="button"
                   onClick={() => onTogglePower(strip.id)}
-                  aria-label={strip.power ? `Выключить ${strip.name}` : `Включить ${strip.name}`}
+                  aria-label={
+                    strip.power
+                      ? t(`Выключить ${localizeDefaultText(strip.name, 'ru')}`, `Turn off ${localizeDefaultText(strip.name, 'en')}`)
+                      : t(`Включить ${localizeDefaultText(strip.name, 'ru')}`, `Turn on ${localizeDefaultText(strip.name, 'en')}`)
+                  }
                   className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 border transition-colors ${
                     strip.power
                       ? 'bg-white/[0.12] border-white/[0.2] text-white'
@@ -334,7 +519,7 @@ export function DevicesHome({
                   onClick={() => onOpenStrip(strip.id)}
                   className="text-slate-300 hover:text-white font-medium transition-colors"
                 >
-                  Настроить →
+                  {t('Настроить →', 'Control →')}
                 </button>
 
                 <div className="flex items-center gap-2">
@@ -346,13 +531,13 @@ export function DevicesHome({
                       className="inline-flex items-center gap-1 text-amber-300 hover:text-amber-200 disabled:opacity-50 font-medium transition-colors"
                     >
                       <Link2 className="w-3.5 h-3.5" />
-                      <span>{isBusy ? 'Связь...' : 'Подключить'}</span>
+                      <span>{isBusy ? t('Связь...', 'Linking...') : t('Подключить', 'Connect')}</span>
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={() => onOpenSettings(strip)}
-                    aria-label={`Настройки ${strip.name}`}
+                    aria-label={t(`Настройки ${strip.name}`, `Settings for ${strip.name}`)}
                     className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06] transition-colors"
                   >
                     <Settings2 className="w-4 h-4" />
@@ -363,7 +548,6 @@ export function DevicesHome({
           );
         })}
 
-        {/* Add-another card, just like real LED apps */}
         <button
           type="button"
           disabled={isScanning}
@@ -376,23 +560,49 @@ export function DevicesHome({
             <Bluetooth className="w-6 h-6" />
           )}
           <span className="text-sm font-medium">
-            {isScanning ? 'Открыт поиск...' : 'Добавить ещё ленту'}
+            {isScanning ? t('Открыт поиск...', 'Scanning...') : t('Добавить ещё ленту', 'Add another strip')}
           </span>
         </button>
       </div>
 
-      {hasDemo && (
-        <div className="pt-2 flex items-center justify-between gap-4 text-xs text-slate-500">
-          <span>В списке есть демо-ленты для проверки интерфейса.</span>
+      <div className="pt-2 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <label className="inline-flex items-center gap-2 select-none cursor-pointer hover:text-slate-300 transition-colors">
+            <input
+              type="checkbox"
+              checked={autoOpenLast}
+              onChange={(e) => onToggleAutoOpenLast(e.target.checked)}
+              className="rounded border-white/25 bg-[#0B0D12] accent-slate-100 w-3.5 h-3.5"
+            />
+            <span>
+              {t(
+                'Сразу открывать пульт последней ленты при входе',
+                'Open last used strip automatically on launch',
+              )}
+            </span>
+          </label>
+
+          <label className="inline-flex items-center gap-2 select-none cursor-pointer hover:text-slate-300 transition-colors">
+            <input
+              type="checkbox"
+              checked={hapticsEnabled}
+              onChange={(e) => onToggleHapticsEnabled(e.target.checked)}
+              className="rounded border-white/25 bg-[#0B0D12] accent-slate-100 w-3.5 h-3.5"
+            />
+            <span>{t('Вибрация при нажатиях', 'Haptic feedback')}</span>
+          </label>
+        </div>
+
+        {hasDemo && (
           <button
             type="button"
             onClick={onClearDemo}
             className="text-slate-300 hover:text-white underline-offset-4 hover:underline whitespace-nowrap"
           >
-            Убрать демо-ленты
+            {t('Убрать демо-ленты', 'Remove demo strips')}
           </button>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }
