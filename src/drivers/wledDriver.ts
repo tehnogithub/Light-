@@ -132,6 +132,23 @@ export const wledDriver: DeviceDriver = {
       };
     }
 
+    if (payload.on === false) {
+      const stripPrefix = `${strip.id}:`;
+      for (const [key, entry] of Array.from(pendingByDevice.entries())) {
+        if (key.startsWith(stripPrefix) && entry.payload.on !== false) {
+          pendingByDevice.delete(key);
+          for (const waiter of entry.waiters) {
+            waiter({
+              delivered: false,
+              simulated: false,
+              packet: entry.packet,
+              errorMessage: isEn ? 'Cancelled by power off.' : 'Отменено выключением.',
+            });
+          }
+        }
+      }
+    }
+
     if (options?.coalesceKey) {
       const queueKey = `${strip.id}:${options.coalesceKey}`;
       if (inFlightDevices.has(queueKey)) {

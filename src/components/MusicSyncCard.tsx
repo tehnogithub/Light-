@@ -45,6 +45,8 @@ export function MusicSyncCard({
   const audioCtxRef = useRef<AudioContext | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number | null>(null);
+  const loopFnRef = useRef<((now: number) => void) | null>(null);
+  const startTokenRef = useRef<number>(0);
   const lastDispatchRef = useRef<number>(0);
   const hueRef = useRef<number>(rgbToHsv(baseColor).h);
   const smoothLevelRef = useRef<number>(0);
@@ -70,6 +72,8 @@ export function MusicSyncCard({
   onBeatFrameRef.current = onBeatFrame;
 
   const stop = useCallback(() => {
+    startTokenRef.current += 1;
+    loopFnRef.current = null;
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
@@ -90,7 +94,21 @@ export function MusicSyncCard({
   }, [onActiveChange]);
 
   useEffect(() => {
-    return () => stop();
+    const handleVisibility = () => {
+      if (document.hidden) {
+        if (rafRef.current !== null) {
+          cancelAnimationFrame(rafRef.current);
+          rafRef.current = null;
+        }
+      } else if (loopFnRef.current && rafRef.current === null) {
+        rafRef.current = requestAnimationFrame(loopFnRef.current);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      stop();
+    };
   }, [stop]);
 
   const start = async () => {
@@ -114,6 +132,8 @@ export function MusicSyncCard({
       return;
     }
 
+    const myToken = ++startTokenRef.current;
+
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -122,12 +142,21 @@ export function MusicSyncCard({
           autoGainControl: false,
         },
       });
+      if (myToken !== startTokenRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       const AudioCtx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       const ctx = new AudioCtx();
       if (ctx.state === 'suspended') {
         await ctx.resume();
+      }
+      if (myToken !== startTokenRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        void ctx.close().catch(() => {});
+        return;
       }
       const source = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
@@ -144,6 +173,10 @@ export function MusicSyncCard({
       onActiveChange?.(true);
 
       const loop = (now: number) => {
+        if (document.hidden) {
+          rafRef.current = null;
+          return;
+        }
         analyser.getByteFrequencyData(bins);
         const cfg = settingsRef.current;
 
@@ -176,7 +209,7 @@ export function MusicSyncCard({
           meterValRef.current.textContent = `${pct}%`;
         }
 
-        if (now - lastDispatchRef.current >= 115 && !document.hidden) {
+        if (now - lastDispatchRef.current >= 115) {
           lastDispatchRef.current = now;
           const lo = Math.min(cfg.minBrightness, cfg.maxBrightness);
           const hi = Math.max(cfg.minBrightness, cfg.maxBrightness);
@@ -206,7 +239,10 @@ export function MusicSyncCard({
         rafRef.current = requestAnimationFrame(loop);
       };
 
-      rafRef.current = requestAnimationFrame(loop);
+      loopFnRef.current = loop;
+      if (!document.hidden) {
+        rafRef.current = requestAnimationFrame(loop);
+      }
     } catch (err) {
       stop();
       const message =

@@ -17,11 +17,22 @@ function formatTime(locale: string): string {
   return new Date().toLocaleTimeString(locale, { hour12: false });
 }
 
+interface ThrottleSlot {
+  timer: number | null;
+  lastAt: number;
+  finalLogTimer: number | null;
+}
+
+export interface ScheduleDispatchOptions {
+  channel?: string;
+  silentLog?: boolean;
+}
+
 export function useStripTransport(langRef: MutableRefObject<'ru' | 'en'>) {
   const [logs, setLogs] = useState<PacketLogEntry[]>([]);
 
-  const throttleTimerRef = useRef<number | null>(null);
-  const lastLiveDispatchAtRef = useRef<number>(0);
+  const throttleSlotsRef = useRef<Map<string, ThrottleSlot>>(new Map());
+  const restoreConnectTimersRef = useRef<Map<string, number>>(new Map());
   const fadeTimerRef = useRef<number | null>(null);
   const restoreBrightnessTimerRef = useRef<number | null>(null);
   const restoreLightTimerRef = useRef<number | null>(null);
@@ -76,40 +87,88 @@ export function useStripTransport(langRef: MutableRefObject<'ru' | 'en'>) {
     [appendLog],
   );
 
-  // Leading + trailing throttle (55ms) for smooth real-time wheel/slider dragging
-  // without flooding BLE GATT or ESP32 Wi-Fi queues.
+  // Per-strip, per-channel leading + trailing throttle (55ms) so simultaneous sliders
+  // never overwrite each other. Continuous drags stay silentLog and log only the settled value.
   const scheduleDispatch = useCallback(
-    (targets: LedStrip[], encoder: (strip: LedStrip) => EncodedPacket) => {
+    (
+      targets: LedStrip[],
+      encoder: (strip: LedStrip) => EncodedPacket,
+      options?: ScheduleDispatchOptions,
+    ) => {
       const INTERVAL_MS = 55;
-      const now = performance.now();
-      const elapsed = now - lastLiveDispatchAtRef.current;
+      const FINAL_LOG_DEBOUNCE_MS = 240;
+      const channel = options?.channel ?? 'live';
+      const silentDuringDrag = options?.silentLog ?? false;
 
-      if (throttleTimerRef.current) {
-        window.clearTimeout(throttleTimerRef.current);
-        throttleTimerRef.current = null;
+      for (const strip of targets) {
+        const slotKey = `${strip.id}:${channel}`;
+        let slot = throttleSlotsRef.current.get(slotKey);
+        if (!slot) {
+          slot = { timer: null, lastAt: 0, finalLogTimer: null };
+          throttleSlotsRef.current.set(slotKey, slot);
+        }
+
+        const sendOne = (silent: boolean) => {
+          void dispatchToStrips([strip], encoder, {
+            coalesceKey: channel,
+            silentLog: silent,
+          });
+        };
+
+        if (silentDuringDrag) {
+          if (slot.finalLogTimer !== null) {
+            window.clearTimeout(slot.finalLogTimer);
+          }
+          slot.finalLogTimer = window.setTimeout(() => {
+            slot!.finalLogTimer = null;
+            const packet = encoder(strip);
+            appendLog({
+              stripId: strip.id,
+              stripName: strip.name,
+              protocol: strip.protocol,
+              commandLabel: packet.commandLabel,
+              hex: bytesToHex(packet.bytes),
+              plaintextHex: packet.plaintextBytes ? bytesToHex(packet.plaintextBytes) : undefined,
+              encrypted: packet.encrypted,
+              delivery: strip.connectionType === 'virtual' ? 'simulated' : 'sent',
+            });
+          }, FINAL_LOG_DEBOUNCE_MS);
+        }
+
+        const now = performance.now();
+        const elapsed = now - slot.lastAt;
+
+        if (slot.timer !== null) {
+          window.clearTimeout(slot.timer);
+          slot.timer = null;
+        }
+
+        if (elapsed >= INTERVAL_MS) {
+          slot.lastAt = now;
+          sendOne(silentDuringDrag);
+          continue;
+        }
+
+        slot.timer = window.setTimeout(() => {
+          slot!.timer = null;
+          slot!.lastAt = performance.now();
+          sendOne(silentDuringDrag);
+        }, Math.max(8, INTERVAL_MS - elapsed));
       }
-
-      if (elapsed >= INTERVAL_MS) {
-        lastLiveDispatchAtRef.current = now;
-        void dispatchToStrips(targets, encoder, { coalesceKey: 'live' });
-        return;
-      }
-
-      throttleTimerRef.current = window.setTimeout(() => {
-        throttleTimerRef.current = null;
-        lastLiveDispatchAtRef.current = performance.now();
-        void dispatchToStrips(targets, encoder, { coalesceKey: 'live' });
-      }, Math.max(8, INTERVAL_MS - elapsed));
     },
-    [dispatchToStrips],
+    [appendLog, dispatchToStrips],
   );
 
   const cancelPendingDispatches = useCallback(() => {
-    if (throttleTimerRef.current) {
-      window.clearTimeout(throttleTimerRef.current);
-      throttleTimerRef.current = null;
-    }
-    lastLiveDispatchAtRef.current = 0;
+    throttleSlotsRef.current.forEach((slot) => {
+      if (slot.timer !== null) window.clearTimeout(slot.timer);
+      if (slot.finalLogTimer !== null) window.clearTimeout(slot.finalLogTimer);
+    });
+    throttleSlotsRef.current.clear();
+
+    restoreConnectTimersRef.current.forEach((tid) => window.clearTimeout(tid));
+    restoreConnectTimersRef.current.clear();
+
     if (fadeTimerRef.current) {
       window.clearInterval(fadeTimerRef.current);
       fadeTimerRef.current = null;
@@ -200,8 +259,13 @@ export function useStripTransport(langRef: MutableRefObject<'ru' | 'en'>) {
   const restoreStripAfterConnect = useCallback(
     (strip: LedStrip) => {
       if (strip.autoRestoreOnConnect === false) return;
+      const existing = restoreConnectTimersRef.current.get(strip.id);
+      if (existing !== undefined) {
+        window.clearTimeout(existing);
+      }
       const connectedStrip: LedStrip = { ...strip, connected: true };
-      window.setTimeout(() => {
+      const timerId = window.setTimeout(() => {
+        restoreConnectTimersRef.current.delete(strip.id);
         if (!connectedStrip.power) {
           void dispatchToStrips([connectedStrip], (s) => encodePower(s.protocol, false));
           return;
@@ -209,6 +273,7 @@ export function useStripTransport(langRef: MutableRefObject<'ru' | 'en'>) {
         void dispatchToStrips([connectedStrip], (s) => encodePower(s.protocol, true));
         scheduleRestoreState([connectedStrip]);
       }, 280);
+      restoreConnectTimersRef.current.set(strip.id, timerId);
     },
     [dispatchToStrips, scheduleRestoreState],
   );

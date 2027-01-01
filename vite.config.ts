@@ -8,7 +8,8 @@ import {VitePWA} from 'vite-plugin-pwa';
 export default defineConfig(() => {
   const now = new Date();
   const appVersion = `${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, '0')}.${String(now.getDate()).padStart(2, '0')}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
-  const basePath = process.env.VITE_BASE_PATH || '/';
+  const rawBasePath = (process.env.VITE_BASE_PATH || '/').trim() || '/';
+  const basePath = rawBasePath.endsWith('/') ? rawBasePath : `${rawBasePath}/`;
   const useCredentials = process.env.VITE_DISABLE_USE_CREDENTIALS !== 'true';
   const pwaDevEnabled = process.env.VITE_PWA_DEV === 'true';
   return {
@@ -19,6 +20,13 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'sync-manifest-credentials',
+        transformIndexHtml(html: string): string {
+          if (useCredentials) return html;
+          return html.replace(/\s+crossorigin="use-credentials"/g, '');
+        },
+      },
       VitePWA({
         registerType: 'autoUpdate',
         manifest: false,

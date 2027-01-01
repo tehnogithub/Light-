@@ -17,7 +17,6 @@ import type {
   WhiteBalance,
 } from './types';
 import {
-  DEFAULT_SCENES,
   PROTOCOL_SPECS,
   RAINBOW_PALETTE_BYTES,
   bytesToHex,
@@ -63,16 +62,10 @@ import {
   loadAutoOpenLast,
   loadInitialStrips,
   loadLastStripId,
-  sanitizeStrip,
   saveLastStripId,
   saveStripsToStorage,
 } from './utils/storage';
-import {
-  attachWifi,
-  buildBackupPayload,
-  buildPresetsPayload,
-  downloadJsonFile,
-} from './utils/backup';
+import { attachWifi } from './utils/backup';
 import { buildLiveTranslationPreview } from './utils/packetPreview';
 import { triggerHaptic } from './utils/haptics';
 import { useWakeLock } from './hooks/useWakeLock';
@@ -80,6 +73,7 @@ import { usePersistentSettings } from './hooks/usePersistentSettings';
 import { useStripTransport } from './hooks/useStripTransport';
 import { useAutomation } from './hooks/useAutomation';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
+import { useImportExport } from './hooks/useImportExport';
 import {
   useGradientFlow,
   usePlaylistRunner,
@@ -95,7 +89,6 @@ import {
 import { ControlView } from './components/ControlView';
 import { DevicesHome } from './components/DevicesHome';
 import { DeviceSettingsModal, type IdealTestVariant } from './components/DeviceSettingsModal';
-import type { QrSyncPayload } from './components/QrSyncModal';
 import { AppHeader, BottomNav } from './components/AppShellChrome';
 
 import type { SceneDraft } from './components/ScenesView';
@@ -547,12 +540,15 @@ export default function App() {
     setStrips((prev) =>
       prev.map((s) => (s.room.trim() === room ? { ...s, brightness, power: true } : s)),
     );
-    scheduleDispatch(targets, (s) =>
-      attachWifi(
-        s,
-        encodeBrightness(s.protocol, brightness, s.color, s.idealBrightnessMode, s.rgbOrder),
-        buildWledBrightnessPayload(brightness),
-      ),
+    scheduleDispatch(
+      targets,
+      (s) =>
+        attachWifi(
+          s,
+          encodeBrightness(s.protocol, brightness, s.color, s.idealBrightnessMode, s.rgbOrder),
+          buildWledBrightnessPayload(brightness),
+        ),
+      { channel: 'room-brightness', silentLog: true },
     );
   };
 
@@ -614,14 +610,18 @@ export default function App() {
     setStrips((prev) =>
       prev.map((s) => (s.selected ? { ...s, color: rgb, power: true, effect: 'static' } : s)),
     );
-    scheduleDispatch(targets, (s) => {
-      const calibrated = applyWhiteBalance(rgb, s.whiteBalance);
-      return attachWifi(
-        s,
-        encodeColor(s.protocol, calibrated, s.brightness, s.idealBrightnessMode, s.rgbOrder),
-        buildWledColorPayload(calibrated, s.brightness),
-      );
-    });
+    scheduleDispatch(
+      targets,
+      (s) => {
+        const calibrated = applyWhiteBalance(rgb, s.whiteBalance);
+        return attachWifi(
+          s,
+          encodeColor(s.protocol, calibrated, s.brightness, s.idealBrightnessMode, s.rgbOrder),
+          buildWledColorPayload(calibrated, s.brightness),
+        );
+      },
+      { channel: 'color', silentLog: true },
+    );
     const needLightFollowup = targets.filter(
       (s) =>
         s.connectionType !== 'wifi' &&
@@ -643,12 +643,15 @@ export default function App() {
     const targets = stripsRef.current.filter((s) => s.selected);
     if (targets.length === 0) return;
     setStrips((prev) => prev.map((s) => (s.selected ? { ...s, brightness, power: true } : s)));
-    scheduleDispatch(targets, (s) =>
-      attachWifi(
-        s,
-        encodeBrightness(s.protocol, brightness, s.color, s.idealBrightnessMode, s.rgbOrder),
-        buildWledBrightnessPayload(brightness),
-      ),
+    scheduleDispatch(
+      targets,
+      (s) =>
+        attachWifi(
+          s,
+          encodeBrightness(s.protocol, brightness, s.color, s.idealBrightnessMode, s.rgbOrder),
+          buildWledBrightnessPayload(brightness),
+        ),
+      { channel: 'brightness', silentLog: true },
     );
   };
 
@@ -796,15 +799,18 @@ export default function App() {
         !(s.protocol === 'ideal-t2' && s.effect === 'rainbow-wave' && s.idealMultMode === 'palette'),
     );
     if (hwSpeedTargets.length > 0) {
-      scheduleDispatch(hwSpeedTargets, (s) =>
-        attachWifi(
-          s,
-          encodeSpeed(s.protocol, speed, s.effect, {
-            rainbowDirection: s.rainbowDirection,
-            idealRainbowMultCode: s.idealRainbowMultCode,
-          }),
-          buildWledSpeedPayload(speed),
-        ),
+      scheduleDispatch(
+        hwSpeedTargets,
+        (s) =>
+          attachWifi(
+            s,
+            encodeSpeed(s.protocol, speed, s.effect, {
+              rainbowDirection: s.rainbowDirection,
+              idealRainbowMultCode: s.idealRainbowMultCode,
+            }),
+            buildWledSpeedPayload(speed),
+          ),
+        { channel: 'speed', silentLog: true },
       );
     }
   };
@@ -1055,14 +1061,17 @@ export default function App() {
     setStrips((prev) => prev.map((s) => (s.id === id ? { ...s, whiteBalance: clean } : s)));
     const target = stripsRef.current.find((s) => s.id === id);
     if (target && target.effect === 'static' && target.power) {
-      scheduleDispatch([{ ...target, whiteBalance: clean }], (s) =>
-        encodeColor(
-          s.protocol,
-          applyWhiteBalance(s.color, clean),
-          s.brightness,
-          s.idealBrightnessMode,
-          s.rgbOrder,
-        ),
+      scheduleDispatch(
+        [{ ...target, whiteBalance: clean }],
+        (s) =>
+          encodeColor(
+            s.protocol,
+            applyWhiteBalance(s.color, clean),
+            s.brightness,
+            s.idealBrightnessMode,
+            s.rgbOrder,
+          ),
+        { channel: 'white-balance', silentLog: true },
       );
     }
   };
@@ -1855,172 +1864,40 @@ export default function App() {
     [dispatchToStrips],
   );
 
-  // --- JSON Settings File Export / Import (v3, backward compatible with v1/v2) ---
-  const handleExportBackup = () => {
-    const payload = buildBackupPayload({
-      lang: langRef.current,
-      activeBrightness,
-      activeSpeed,
-      activeRainbowDirection,
-      activeRainbowMultCode,
-      activeIdealMultMode,
-      activeMagicSubtype,
-      activeMagicEffectCode,
-      strips,
-      scenes,
-      pinnedSceneIds,
-      schedules,
-      favoriteColors,
-      effectBookmarks,
-    });
-    downloadJsonFile(payload, `svetopult-settings-${new Date().toISOString().slice(0, 10)}.json`);
-    showNotice(
-      t(
-        'Файл настроек скачан (svetopult-settings.json)',
-        'Settings backup downloaded (svetopult-settings.json)',
-      ),
-    );
-  };
-
-  const handleImportBackup = (file: File) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const data = JSON.parse(String(reader.result ?? '{}')) as {
-          strips?: LedStrip[];
-          customScenes?: LedScene[];
-          pinnedSceneIds?: string[];
-          schedules?: ScheduleItem[];
-          favoriteColors?: RGB[];
-          effectBookmarks?: EffectBookmark[];
-        };
-        if (Array.isArray(data.strips)) {
-          const sanitized: LedStrip[] = data.strips.map((s) => {
-            const liveConn = stripsRef.current.find((cur) => cur.id === s.id);
-            return sanitizeStrip(s, {
-              preserveLiveConnection: true,
-              liveConnected: liveConn?.connected,
-            });
-          });
-          setStrips(sanitized);
-          saveStripsToStorage(sanitized);
-          const connectedNow = sanitized.filter(
-            (s) => s.selected && s.connectionType === 'ble' && s.connected,
-          );
-          if (connectedNow.length > 0) {
-            void dispatchToStrips(connectedNow, (s) =>
-              !s.power
-                ? encodePower(s.protocol, false)
-                : s.effect === 'static'
-                  ? encodeColor(s.protocol, s.color, s.brightness, s.idealBrightnessMode, s.rgbOrder)
-                  : encodeEffect(s.protocol, s.effect, s.color, s.brightness, s.speed, s.idealBrightnessMode, {
-                      rainbowDirection: s.rainbowDirection,
-                      idealRainbowMultCode: s.idealRainbowMultCode,
-                      magicModeSubtype: s.magicModeSubtype,
-                      magicEffectCode: s.magicEffectCode,
-                      rgbOrder: s.rgbOrder,
-                    }),
-            );
-            scheduleRestoreState(connectedNow, undefined, undefined, true);
-          }
-        }
-        if (Array.isArray(data.customScenes)) {
-          setScenes([...DEFAULT_SCENES, ...data.customScenes.filter((s) => !s.isPreset)]);
-        }
-        if (Array.isArray(data.pinnedSceneIds)) {
-          setPinnedSceneIds(data.pinnedSceneIds.filter((id): id is string => typeof id === 'string'));
-        }
-        if (Array.isArray(data.schedules)) setSchedules(data.schedules);
-        if (Array.isArray(data.favoriteColors)) setFavoriteColors(data.favoriteColors);
-        if (Array.isArray(data.effectBookmarks)) setEffectBookmarks(data.effectBookmarks);
-        showNotice(
-          t('Файл настроек загружен и сохранён', 'Settings file imported and saved'),
-        );
-      } catch {
-        showNotice(t('Не удалось прочитать файл настроек', 'Failed to read settings file'));
-      }
-    };
-    reader.readAsText(file);
-  };
-
-  // --- Presets & Bookmarks only Export / Import ---
-  const handleExportPresets = () => {
-    const payload = buildPresetsPayload(scenes, pinnedSceneIds, effectBookmarks);
-    downloadJsonFile(payload, `svetopult-presets-${new Date().toISOString().slice(0, 10)}.json`);
-    showNotice(
-      t('Пресеты и закладки скачаны (JSON)', 'Presets and bookmarks downloaded (JSON)'),
-    );
-  };
-
-  const handleImportPresets = (file: File) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const data = JSON.parse(String(reader.result ?? '{}')) as {
-          customScenes?: LedScene[];
-          pinnedSceneIds?: string[];
-          effectBookmarks?: EffectBookmark[];
-        };
-        if (Array.isArray(data.customScenes)) {
-          setScenes((prev) => {
-            const existingIds = new Set(prev.map((s) => s.id));
-            const merged = [...prev];
-            for (const sc of data.customScenes!) {
-              if (!sc.isPreset && !existingIds.has(sc.id)) merged.push(sc);
-            }
-            return merged;
-          });
-        }
-        if (Array.isArray(data.effectBookmarks)) {
-          setEffectBookmarks((prev) => {
-            const existingIds = new Set(prev.map((b) => b.id));
-            const merged = [...data.effectBookmarks!.filter((b) => !existingIds.has(b.id)), ...prev];
-            return merged.slice(0, 30);
-          });
-        }
-        if (Array.isArray(data.pinnedSceneIds)) {
-          setPinnedSceneIds((prev) =>
-            Array.from(new Set([...prev, ...data.pinnedSceneIds!.filter((id): id is string => typeof id === 'string')])),
-          );
-        }
-        showNotice(t('Пресеты и закладки импортированы', 'Presets and bookmarks imported'));
-      } catch {
-        showNotice(t('Не удалось прочитать файл пресетов', 'Failed to read presets file'));
-      }
-    };
-    reader.readAsText(file);
-  };
-
-  const handleImportQrPayload = (payload: QrSyncPayload) => {
-    if (Array.isArray(payload.s)) {
-      setScenes((prev) => {
-        const ids = new Set(prev.map((x) => x.id));
-        return [...prev, ...payload.s!.filter((x) => !x.isPreset && !ids.has(x.id))];
-      });
-    }
-    if (Array.isArray(payload.p)) {
-      setPinnedSceneIds((prev) => Array.from(new Set([...prev, ...payload.p!])));
-    }
-    if (Array.isArray(payload.b)) {
-      setEffectBookmarks((prev) => {
-        const ids = new Set(prev.map((x) => x.id));
-        return [...payload.b!.filter((x) => !ids.has(x.id)), ...prev].slice(0, 30);
-      });
-    }
-    if (Array.isArray(payload.g)) {
-      setCustomGradients((prev) => {
-        const ids = new Set(prev.map((x) => x.id));
-        return [...prev, ...payload.g!.filter((x) => !x.isPreset && !ids.has(x.id))];
-      });
-    }
-    if (Array.isArray(payload.sc)) {
-      setSchedules((prev) => {
-        const ids = new Set(prev.map((x) => x.id));
-        return [...prev, ...payload.sc!.filter((x) => x && typeof x.id === 'string' && !ids.has(x.id))];
-      });
-    }
-    showNotice(t('Настройки перенесены через QR', 'Settings transferred via QR'));
-  };
+  const {
+    handleExportBackup,
+    handleImportBackup,
+    handleExportPresets,
+    handleImportPresets,
+    handleImportQrPayload,
+  } = useImportExport({
+    langRef,
+    t,
+    showNotice,
+    stripsRef,
+    strips,
+    scenes,
+    pinnedSceneIds,
+    schedules,
+    favoriteColors,
+    effectBookmarks,
+    activeBrightness,
+    activeSpeed,
+    activeRainbowDirection,
+    activeRainbowMultCode,
+    activeIdealMultMode,
+    activeMagicSubtype,
+    activeMagicEffectCode,
+    setStrips,
+    setScenes,
+    setPinnedSceneIds,
+    setSchedules,
+    setFavoriteColors,
+    setEffectBookmarks,
+    setCustomGradients,
+    dispatchToStrips,
+    scheduleRestoreState,
+  });
 
   useKeyboardShortcuts({
     hasSelected: selectedStrips.length > 0,

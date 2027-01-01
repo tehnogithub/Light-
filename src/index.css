@@ -93,10 +93,10 @@ input[type="range"].studio-slider::-moz-range-thumb {
 
 @keyframes led-marquee {
   0% {
-    background-position: 0% 50%;
+    transform: translate3d(0%, 0, 0);
   }
   100% {
-    background-position: 200% 50%;
+    transform: translate3d(-50%, 0, 0);
   }
 }
 

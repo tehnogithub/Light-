@@ -1,18 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import jsQR from 'jsqr';
 import { Camera, Check, Copy, QrCode, X } from 'lucide-react';
 import type { CustomGradientPreset, EffectBookmark, LedScene, ScheduleItem } from '../types';
+import { sanitizeQrPayload, type ValidatedQrSyncPayload } from '../utils/backup';
 import { useLanguage } from '../i18n';
 
-export interface QrSyncPayload {
-  v: 1;
-  s?: LedScene[]; // custom scenes
-  p?: string[]; // pinned scene ids
-  b?: EffectBookmark[]; // effect bookmarks
-  g?: CustomGradientPreset[]; // custom gradients
-  sc?: ScheduleItem[]; // schedules (optional)
-}
+export type QrSyncPayload = ValidatedQrSyncPayload;
 
 interface QrSyncModalProps {
   open: boolean;
@@ -25,32 +18,89 @@ interface QrSyncModalProps {
   onImportPayload: (payload: QrSyncPayload) => void;
 }
 
-const PREFIX = 'SP1:';
+const PREFIX_PLAIN = 'SP1:';
+const PREFIX_GZIP = 'SP1Z:';
 const MAX_QR_CHARS = 1800;
+const SCAN_MAX_DIM = 420;
+const SCAN_INTERVAL_MS = 115; // ~8.7 FPS
 
-function encodePayload(payload: QrSyncPayload): string {
-  const json = JSON.stringify(payload);
-  const bytes = new TextEncoder().encode(json);
+interface NativeBarcodeDetector {
+  detect(source: HTMLVideoElement | HTMLCanvasElement): Promise<Array<{ rawValue?: string }>>;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
   let binary = '';
   for (let i = 0; i < bytes.length; i++) {
     binary += String.fromCharCode(bytes[i]);
   }
-  return `${PREFIX}${btoa(binary)}`;
+  return btoa(binary);
 }
 
-function decodePayload(raw: string): QrSyncPayload | null {
-  const trimmed = raw.trim();
-  const base64 = trimmed.startsWith(PREFIX) ? trimmed.slice(PREFIX.length) : trimmed;
+function base64ToBytes(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+async function compressGzip(bytes: Uint8Array): Promise<Uint8Array | null> {
+  if (typeof CompressionStream === 'undefined') return null;
   try {
-    const binary = atob(base64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
-      bytes[i] = binary.charCodeAt(i);
+    const cs = new CompressionStream('gzip');
+    const writer = cs.writable.getWriter();
+    void writer.write(new Uint8Array(bytes));
+    void writer.close();
+    const res = new Response(cs.readable);
+    const buf = await res.arrayBuffer();
+    return new Uint8Array(buf);
+  } catch {
+    return null;
+  }
+}
+
+async function decompressGzip(bytes: Uint8Array): Promise<Uint8Array | null> {
+  if (typeof DecompressionStream === 'undefined') return null;
+  try {
+    const ds = new DecompressionStream('gzip');
+    const writer = ds.writable.getWriter();
+    void writer.write(new Uint8Array(bytes));
+    void writer.close();
+    const res = new Response(ds.readable);
+    const buf = await res.arrayBuffer();
+    return new Uint8Array(buf);
+  } catch {
+    return null;
+  }
+}
+
+async function encodePayload(payload: QrSyncPayload): Promise<string> {
+  const json = JSON.stringify(payload);
+  const rawBytes = new TextEncoder().encode(json);
+  const compressed = await compressGzip(rawBytes);
+  if (compressed && compressed.length + 5 < rawBytes.length) {
+    return `${PREFIX_GZIP}${bytesToBase64(compressed)}`;
+  }
+  return `${PREFIX_PLAIN}${bytesToBase64(rawBytes)}`;
+}
+
+async function decodePayload(raw: string): Promise<QrSyncPayload | null> {
+  const trimmed = raw.trim();
+  try {
+    let bytes: Uint8Array;
+    if (trimmed.startsWith(PREFIX_GZIP)) {
+      const gz = await decompressGzip(base64ToBytes(trimmed.slice(PREFIX_GZIP.length)));
+      if (!gz) return null;
+      bytes = gz;
+    } else if (trimmed.startsWith(PREFIX_PLAIN)) {
+      bytes = base64ToBytes(trimmed.slice(PREFIX_PLAIN.length));
+    } else {
+      bytes = base64ToBytes(trimmed);
     }
     const json = new TextDecoder().decode(bytes);
-    const parsed = JSON.parse(json) as QrSyncPayload;
-    if (!parsed || typeof parsed !== 'object') return null;
-    return parsed;
+    const parsed: unknown = JSON.parse(json);
+    return sanitizeQrPayload(parsed);
   } catch {
     return null;
   }
@@ -82,9 +132,16 @@ export function QrSyncModal({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number | null>(null);
+  const startTimerRef = useRef<number | null>(null);
+  const scanSessionRef = useRef<number>(0);
 
   const stopCamera = () => {
-    if (rafRef.current) {
+    scanSessionRef.current += 1;
+    if (startTimerRef.current !== null) {
+      window.clearTimeout(startTimerRef.current);
+      startTimerRef.current = null;
+    }
+    if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
@@ -103,6 +160,7 @@ export function QrSyncModal({
       return;
     }
 
+    let cancelled = false;
     const payload: QrSyncPayload = {
       v: 1,
       s: customScenes.filter((s) => !s.isPreset),
@@ -111,22 +169,32 @@ export function QrSyncModal({
       g: customGradients.filter((g) => !g.isPreset),
       ...(includeSchedules && schedules.length > 0 ? { sc: schedules } : {}),
     };
-    const code = encodePayload(payload);
-    setEncoded(code);
 
-    if (code.length > MAX_QR_CHARS) {
-      setTooLarge(true);
-      setQrUrl(null);
-    } else {
-      setTooLarge(false);
-      void QRCode.toDataURL(code, {
-        width: 260,
-        margin: 2,
-        color: { dark: '#0B0D12', light: '#FFFFFF' },
-      })
-        .then((url) => setQrUrl(url))
-        .catch(() => setQrUrl(null));
-    }
+    void encodePayload(payload).then((code) => {
+      if (cancelled) return;
+      setEncoded(code);
+      if (code.length > MAX_QR_CHARS) {
+        setTooLarge(true);
+        setQrUrl(null);
+      } else {
+        setTooLarge(false);
+        void QRCode.toDataURL(code, {
+          width: 260,
+          margin: 2,
+          color: { dark: '#0B0D12', light: '#FFFFFF' },
+        })
+          .then((url) => {
+            if (!cancelled) setQrUrl(url);
+          })
+          .catch(() => {
+            if (!cancelled) setQrUrl(null);
+          });
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [open, customScenes, pinnedSceneIds, effectBookmarks, customGradients, schedules, includeSchedules]);
 
   useEffect(() => {
@@ -146,8 +214,8 @@ export function QrSyncModal({
     }
   };
 
-  const handleDecoded = (text: string) => {
-    const parsed = decodePayload(text);
+  const handleDecoded = async (text: string) => {
+    const parsed = await decodePayload(text);
     if (!parsed) {
       setScanError(
         t('Неверный QR-код или текст переноса.', 'Invalid QR code or sync text.'),
@@ -171,34 +239,93 @@ export function QrSyncModal({
       );
       return;
     }
+    const mySession = ++scanSessionRef.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment' },
+        video: { facingMode: 'environment', width: { ideal: 640 }, height: { ideal: 480 } },
       });
+      if (mySession !== scanSessionRef.current) {
+        stream.getTracks().forEach((tr) => tr.stop());
+        return;
+      }
+
+      // Use native BarcodeDetector when available; otherwise dynamically load jsQR
+      let detector: NativeBarcodeDetector | null = null;
+      const DetectorCtor = (
+        window as unknown as {
+          BarcodeDetector?: new (opts: { formats: string[] }) => NativeBarcodeDetector;
+        }
+      ).BarcodeDetector;
+      if (DetectorCtor) {
+        try {
+          detector = new DetectorCtor({ formats: ['qr_code'] });
+        } catch {
+          detector = null;
+        }
+      }
+      let jsQrFn: typeof import('jsqr').default | null = null;
+      if (!detector) {
+        const mod = await import('jsqr');
+        jsQrFn = mod.default;
+      }
+      if (mySession !== scanSessionRef.current) {
+        stream.getTracks().forEach((tr) => tr.stop());
+        return;
+      }
+
       streamRef.current = stream;
       setScanning(true);
 
-      const tick = () => {
+      let lastScanAt = 0;
+      let busy = false;
+
+      const tick = (now: number) => {
+        if (mySession !== scanSessionRef.current) return;
         const video = videoRef.current;
         const canvas = canvasRef.current;
-        if (video && canvas && video.readyState === video.HAVE_ENOUGH_DATA) {
-          canvas.width = video.videoWidth;
-          canvas.height = video.videoHeight;
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-            const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-            const result = jsQR(img.data, img.width, img.height);
-            if (result?.data) {
-              handleDecoded(result.data);
-              return;
+
+        if (!busy && now - lastScanAt >= SCAN_INTERVAL_MS && video && video.readyState === video.HAVE_ENOUGH_DATA) {
+          lastScanAt = now;
+          if (detector) {
+            busy = true;
+            void detector
+              .detect(video)
+              .then((codes) => {
+                const rawValue = codes[0]?.rawValue;
+                if (rawValue && mySession === scanSessionRef.current) {
+                  void handleDecoded(rawValue);
+                }
+              })
+              .catch(() => {})
+              .finally(() => {
+                busy = false;
+              });
+          } else if (jsQrFn && canvas) {
+            const scale = Math.min(1, SCAN_MAX_DIM / Math.max(video.videoWidth, video.videoHeight, 1));
+            const w = Math.max(1, Math.round(video.videoWidth * scale));
+            const h = Math.max(1, Math.round(video.videoHeight * scale));
+            if (canvas.width !== w || canvas.height !== h) {
+              canvas.width = w;
+              canvas.height = h;
+            }
+            const ctx = canvas.getContext('2d', { willReadFrequently: true });
+            if (ctx) {
+              ctx.drawImage(video, 0, 0, w, h);
+              const img = ctx.getImageData(0, 0, w, h);
+              const result = jsQrFn(img.data, img.width, img.height);
+              if (result?.data) {
+                void handleDecoded(result.data);
+                return;
+              }
             }
           }
         }
         rafRef.current = requestAnimationFrame(tick);
       };
 
-      window.setTimeout(() => {
+      startTimerRef.current = window.setTimeout(() => {
+        startTimerRef.current = null;
+        if (mySession !== scanSessionRef.current) return;
         if (videoRef.current && streamRef.current) {
           videoRef.current.srcObject = streamRef.current;
           void videoRef.current.play().catch(() => {});
@@ -361,13 +488,13 @@ export function QrSyncModal({
                 rows={3}
                 value={pasteCode}
                 onChange={(e) => setPasteCode(e.target.value)}
-                placeholder="SP1:..."
+                placeholder="SP1:... / SP1Z:..."
                 className="w-full rounded-xl border border-white/[0.1] bg-[#0B0D12] px-3 py-2 font-mono text-[11px] text-slate-100 placeholder:text-slate-600 focus:border-white/30 focus:outline-none"
               />
               <button
                 type="button"
                 disabled={!pasteCode.trim()}
-                onClick={() => handleDecoded(pasteCode)}
+                onClick={() => void handleDecoded(pasteCode)}
                 className="w-full py-2 rounded-xl text-xs font-semibold bg-sky-500/20 text-sky-100 border border-sky-400/30 hover:bg-sky-500/30 disabled:opacity-40 transition-colors"
               >
                 {t('Применить код', 'Import code')}

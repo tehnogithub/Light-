@@ -194,3 +194,74 @@ test('wledDriver coalescing queue sends next.packet and returns each caller its 
     globalThis.fetch = originalFetch;
   }
 });
+
+test('wledDriver power: false cancels queued live color updates for the same strip', async () => {
+  const { wledDriver } = await import('../src/drivers/wledDriver.ts');
+  const strip: LedStrip = {
+    id: 'wled-poweroff-1',
+    name: 'WLED PowerOff',
+    room: 'Office',
+    protocol: 'lotus',
+    connectionType: 'wifi',
+    wifiProtocol: 'wled',
+    wifiUrl: 'http://192.168.1.88',
+    connected: true,
+    selected: true,
+    power: true,
+    color: { r: 255, g: 0, b: 0 },
+    brightness: 80,
+    effect: 'static',
+    speed: 50,
+  };
+
+  const sentPayloads: Array<Record<string, unknown>> = [];
+  const originalFetch = globalThis.fetch;
+  let releaseFirst!: () => void;
+  const firstGate = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+
+  try {
+    let callIdx = 0;
+    globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      callIdx += 1;
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      sentPayloads.push(body);
+      if (callIdx === 1) {
+        await firstGate;
+      }
+      return new Response('', { status: 200 });
+    }) as typeof fetch;
+
+    const p1 = wledDriver.sendPacket(
+      strip,
+      { commandLabel: 'color-1', bytes: new Uint8Array(), encrypted: false, wifiPayload: { on: true, seg: [{ col: [[255, 0, 0]] }] } },
+      { coalesceKey: 'color' },
+    );
+    const pQueued = wledDriver.sendPacket(
+      strip,
+      { commandLabel: 'color-2', bytes: new Uint8Array(), encrypted: false, wifiPayload: { on: true, seg: [{ col: [[0, 255, 0]] }] } },
+      { coalesceKey: 'color' },
+    );
+    const pOff = wledDriver.sendPacket(
+      strip,
+      { commandLabel: 'power-off', bytes: new Uint8Array(), encrypted: false, wifiPayload: { on: false } },
+      { coalesceKey: 'live' },
+    );
+
+    releaseFirst();
+    const [r1, rQueued, rOff] = await Promise.all([p1, pQueued, pOff]);
+
+    assert.equal(r1.delivered, true);
+    assert.equal(rQueued.delivered, false);
+    assert.equal(rOff.delivered, true);
+    assert.equal(
+      sentPayloads.some((p) => p.on === true && Array.isArray(p.seg) && (p.seg[0] as { col?: number[][] })?.col?.[0]?.[1] === 255),
+      false,
+    );
+    assert.equal(sentPayloads.some((p) => p.on === false), true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+

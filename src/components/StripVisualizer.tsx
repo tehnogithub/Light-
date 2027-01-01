@@ -7,9 +7,6 @@ interface StripVisualizerProps {
   strips: LedStrip[];
 }
 
-const DIODE_COUNT = 24;
-const DIODE_INDICES = Array.from({ length: DIODE_COUNT }, (_, i) => i);
-
 function getStripGradient(strip: LedStrip): string {
   const { color, effect } = strip;
   if (!strip.power) {
@@ -30,6 +27,18 @@ function getStripGradient(strip: LedStrip): string {
   return `linear-gradient(90deg, ${rgbCss(color)}, ${rgbCss(color)})`;
 }
 
+function isMarqueeEffect(effect: EffectId, power: boolean): boolean {
+  if (!power) return false;
+  return (
+    effect === 'rainbow' ||
+    effect === 'rainbow-wave' ||
+    effect === 'spectrum-flow' ||
+    effect === 'fade' ||
+    effect === 'chase' ||
+    effect === 'jump'
+  );
+}
+
 function getAnimationStyle(
   effect: EffectId,
   speed: number,
@@ -39,31 +48,29 @@ function getAnimationStyle(
   if (!power || effect === 'static') return {};
   const duration = Math.max(0.45, 5.2 - (speed / 100) * 4.5);
 
-  if (
-    effect === 'rainbow' ||
-    effect === 'rainbow-wave' ||
-    effect === 'spectrum-flow' ||
-    effect === 'fade' ||
-    effect === 'chase' ||
-    effect === 'jump'
-  ) {
+  if (isMarqueeEffect(effect, power)) {
     return {
-      backgroundSize: '200% 100%',
+      width: '200%',
+      backgroundSize: '50% 100%',
+      backgroundRepeat: 'repeat-x',
+      willChange: 'transform',
       animation: `led-marquee ${duration.toFixed(2)}s linear infinite`,
       animationDirection: effect === 'rainbow-wave' && direction === 'ltr' ? 'reverse' : 'normal',
     };
   }
   if (effect === 'breathe') {
     return {
+      width: '100%',
       animation: `led-breathe ${(duration * 1.15).toFixed(2)}s ease-in-out infinite`,
     };
   }
   if (effect === 'strobe') {
     return {
+      width: '100%',
       animation: `led-strobe ${Math.max(0.18, duration * 0.35).toFixed(2)}s steps(1) infinite`,
     };
   }
-  return {};
+  return { width: '100%' };
 }
 
 export const StripVisualizer = memo(function StripVisualizer({ strips }: StripVisualizerProps) {
@@ -88,6 +95,9 @@ export const StripVisualizer = memo(function StripVisualizer({ strips }: StripVi
           strip.effect === 'rainbow' || strip.effect === 'rainbow-wave' || strip.effect === 'spectrum-flow'
             ? 'rgba(99, 102, 241, 0.55)'
             : rgbCss(strip.color, 0.65);
+        const gradient = getStripGradient(strip);
+        const animStyle = getAnimationStyle(strip.effect, strip.speed, strip.power, strip.rainbowDirection);
+        const diodeColor = strip.power ? 'rgba(255,255,255,0.62)' : 'rgba(148,163,184,0.2)';
 
         return (
           <div key={strip.id} className="space-y-1.5">
@@ -106,42 +116,50 @@ export const StripVisualizer = memo(function StripVisualizer({ strips }: StripVi
 
             {/* Physical PCB-style LED strip bar */}
             <div className="relative h-7 rounded-lg bg-[#0D1017] border border-white/[0.08] px-3 flex items-center overflow-hidden">
-              {/* Soft optical spill */}
+              {/* Soft optical spill (GPU-composited translate3d) */}
               <div
                 aria-hidden="true"
-                className="led-anim absolute inset-x-2 top-1/2 -translate-y-1/2 h-3 rounded-full blur-md transition-[opacity,background-image,box-shadow] duration-200"
+                className="absolute inset-x-2 top-1/2 -translate-y-1/2 h-3 rounded-full blur-md overflow-hidden transition-[opacity,box-shadow] duration-200"
                 style={{
-                  backgroundImage: getStripGradient(strip),
                   opacity: intensity * 0.85,
                   boxShadow: strip.power ? `0 0 18px ${glowColor}` : 'none',
-                  ...getAnimationStyle(strip.effect, strip.speed, strip.power, strip.rainbowDirection),
                 }}
-              />
+              >
+                <div
+                  className="led-anim h-full"
+                  style={{
+                    backgroundImage: gradient,
+                    ...animStyle,
+                  }}
+                />
+              </div>
 
-              {/* Diffused continuous bar */}
+              {/* Diffused continuous bar (GPU-composited translate3d) */}
               <div
                 aria-hidden="true"
-                className="led-anim relative h-2 w-full rounded-full transition-[opacity,background-image] duration-200"
+                className="relative h-2 w-full rounded-full overflow-hidden transition-opacity duration-200"
                 style={{
-                  backgroundImage: getStripGradient(strip),
                   opacity: strip.power ? 0.25 + intensity * 0.75 : 0.45,
-                  ...getAnimationStyle(strip.effect, strip.speed, strip.power, strip.rainbowDirection),
+                }}
+              >
+                <div
+                  className="led-anim h-full"
+                  style={{
+                    backgroundImage: gradient,
+                    ...animStyle,
+                  }}
+                />
+              </div>
+
+              {/* SMD 5050 diode dividers rendered via repeating-linear-gradient (1 DOM node) */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-3 top-1/2 -translate-y-1/2 h-[5px]"
+                style={{
+                  backgroundImage: `repeating-linear-gradient(90deg, ${diodeColor} 0px, ${diodeColor} 3px, transparent 3px, transparent 4.16%)`,
+                  opacity: strip.power ? 0.35 + intensity * 0.65 : 0.45,
                 }}
               />
-
-              {/* Individual SMD 5050 diode dividers */}
-              <div aria-hidden="true" className="pointer-events-none absolute inset-x-3 inset-y-0 flex items-center justify-between">
-                {DIODE_INDICES.map((i) => (
-                  <span
-                    key={i}
-                    className="w-[3px] h-[5px] rounded-[1px]"
-                    style={{
-                      backgroundColor: strip.power ? 'rgba(255,255,255,0.62)' : 'rgba(148,163,184,0.2)',
-                      opacity: strip.power ? 0.35 + intensity * 0.65 : 0.45,
-                    }}
-                  />
-                ))}
-              </div>
             </div>
           </div>
         );

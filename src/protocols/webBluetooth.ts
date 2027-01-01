@@ -515,7 +515,7 @@ export async function writeBytesToStrip(
   });
 
   await conn.writeChain;
-  return true;
+  return Boolean(activeConnections.get(id)?.device.gatt?.connected);
 }
 
 export interface MultPaletteResult {
@@ -676,6 +676,13 @@ export async function sendIdealRainbowPalette(
 export function disconnectBleStrip(id: string): void {
   const conn = activeConnections.get(id);
   if (conn) {
+    if (conn.device.removeEventListener) {
+      try {
+        conn.device.removeEventListener('gattserverdisconnected', conn.disconnectListener);
+      } catch {
+        // ignore listener cleanup errors
+      }
+    }
     try {
       conn.device.gatt?.disconnect();
     } catch {
