@@ -88,6 +88,113 @@ function buildGradientCss(colors: RGB[]): string {
   return `linear-gradient(90deg, ${colors.map((c) => rgbCss(c)).join(', ')})`;
 }
 
+/**
+ * Pure-CSS, GPU-composited animated preview banner for every scene/effect card.
+ */
+function SceneEffectPreview({ scene }: { scene: LedScene }) {
+  const { effect, color, speed, brightness, id } = scene;
+  const duration = Math.max(1.6, 5.5 - (speed / 100) * 3.6);
+  const alpha = Math.max(0.45, Math.min(1, 0.35 + (brightness / 100) * 0.65));
+
+  const isWarmFire = id.includes('fire') || id.includes('sunset') || id.includes('candle') || (color.r > 210 && color.g < 140 && color.b < 90);
+  const isAurora = id.includes('aurora') || id.includes('ocean') || (color.g > 150 && color.b > 170 && color.r < 120);
+
+  let background = `radial-gradient(circle at 30% 40%, ${rgbCss(color, 0.95)}, ${rgbCss(color, 0.32)} 65%, rgba(12,16,24,0.85) 100%)`;
+  let animClass = '';
+  let animStyle: React.CSSProperties = { opacity: alpha };
+
+  if (effect === 'rainbow' || effect === 'rainbow-wave' || effect === 'spectrum-flow') {
+    background =
+      'linear-gradient(120deg, #FF3B5C 0%, #FF9F1C 18%, #FFE600 34%, #2DD881 52%, #22B8CF 68%, #5C6BFF 84%, #E03CC4 100%)';
+    animClass = 'effect-anim';
+    animStyle = {
+      width: '130%',
+      opacity: alpha,
+      animation: `effect-drift ${(duration * 1.4).toFixed(2)}s ease-in-out infinite`,
+    };
+  } else if (effect === 'fade') {
+    background = isAurora
+      ? 'linear-gradient(115deg, #10B981 0%, #06B6D4 38%, #6366F1 72%, #A855F7 100%)'
+      : `linear-gradient(115deg, ${rgbCss(color)} 0%, rgba(139,92,246,0.92) 50%, rgba(34,211,238,0.88) 100%)`;
+    animClass = 'effect-anim';
+    animStyle = {
+      width: '130%',
+      opacity: alpha,
+      animation: `effect-drift ${(duration * 1.8).toFixed(2)}s ease-in-out infinite`,
+    };
+  } else if (effect === 'breathe') {
+    background = isWarmFire
+      ? 'radial-gradient(circle at 50% 60%, #FF9F1C 0%, #FF5733 48%, #3A0D0A 100%)'
+      : `radial-gradient(circle at 50% 50%, ${rgbCss(color)} 0%, ${rgbCss(color, 0.35)} 55%, rgba(10,13,20,0.88) 100%)`;
+    animClass = 'effect-anim';
+    animStyle = {
+      opacity: alpha,
+      animation: `effect-pulse-glow ${(duration * 1.15).toFixed(2)}s ease-in-out infinite`,
+    };
+  } else if (effect === 'strobe') {
+    background = `linear-gradient(135deg, ${rgbCss(color)} 0%, rgba(255,255,255,0.9) 50%, ${rgbCss(color)} 100%)`;
+    animClass = 'effect-anim';
+    animStyle = {
+      opacity: alpha,
+      animation: `led-strobe ${Math.max(0.5, duration * 0.45).toFixed(2)}s ease-in-out infinite`,
+    };
+  } else if (effect === 'chase' || effect === 'jump') {
+    background =
+      effect === 'jump'
+        ? 'linear-gradient(90deg, #FF4D4F 0%, #FF4D4F 25%, #22C55E 25%, #22C55E 50%, #3B82F6 50%, #3B82F6 75%, #F59E0B 75%, #F59E0B 100%)'
+        : `repeating-linear-gradient(90deg, ${rgbCss(color, 0.22)} 0%, ${rgbCss(color)} 18%, ${rgbCss(color, 0.22)} 36%)`;
+    animClass = 'effect-anim';
+    animStyle = {
+      width: '130%',
+      opacity: alpha,
+      animation: `effect-drift ${(duration * 0.95).toFixed(2)}s linear infinite`,
+    };
+  } else if (isWarmFire) {
+    background = 'linear-gradient(125deg, #FF4500 0%, #FF8C00 45%, #FFD166 100%)';
+    animClass = 'effect-anim';
+    animStyle = {
+      width: '115%',
+      opacity: alpha,
+      animation: 'effect-flicker 2.8s ease-in-out infinite',
+    };
+  } else if (isAurora) {
+    background = 'linear-gradient(125deg, #0EA5E9 0%, #2DD4BF 45%, #818CF8 100%)';
+    animClass = 'effect-anim';
+    animStyle = {
+      width: '120%',
+      opacity: alpha,
+      animation: 'effect-drift 6.5s ease-in-out infinite',
+    };
+  }
+
+  return (
+    <div className="relative h-20 w-full rounded-2xl overflow-hidden bg-slate-900/[0.08] dark:bg-[#090C12] border border-black/[0.06] dark:border-white/[0.06]">
+      <div
+        aria-hidden="true"
+        className={`absolute inset-y-0 left-0 h-full will-change-transform ${animClass}`}
+        style={{
+          width: animStyle.width ?? '100%',
+          backgroundImage: background,
+          backgroundSize: 'cover',
+          ...animStyle,
+        }}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/55 via-black/15 to-transparent"
+      />
+      <div className="relative z-10 h-full p-3 flex items-end justify-between text-[11px] font-medium text-white/95">
+        <span className="truncate drop-shadow-sm">
+          {scene.isPreset ? '' : ''}
+        </span>
+        <span className="font-mono tabular-nums px-2 py-0.5 rounded-lg bg-black/35 backdrop-blur-sm">
+          {brightness}%
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export function ScenesView({
   scenes,
   pinnedSceneIds,
@@ -334,17 +441,17 @@ export function ScenesView({
   ];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-100">
-            {t('Сцены и студия', 'Scenes & studio')}
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            {t('Эффекты и сцены', 'Effects & scenes')}
           </h1>
-          <p className="text-xs sm:text-sm text-slate-400">
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
             {t(
-              'Конструктор сцен, плавные палитры перелива и светомузыка в одном разделе.',
-              'Scene editor, smooth gradient palettes, and microphone music sync in one place.',
+              'Живые световые сцены, плавные палитры перелива и светомузыка.',
+              'Visual lighting scenes, smooth gradient palettes, and microphone music sync.',
             )}
           </p>
         </div>
@@ -353,7 +460,7 @@ export function ScenesView({
           <button
             type="button"
             onClick={openNewSceneEditor}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-100 text-[#0B0D12] hover:bg-white transition-colors"
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-[#080A0F] dark:hover:bg-white transition-colors whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             {t('Новая сцена', 'New scene')}
@@ -362,7 +469,7 @@ export function ScenesView({
             type="button"
             onClick={onOpenQrSync}
             title={t('Перенести через QR', 'Transfer via QR')}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium border border-white/[0.12] bg-white/[0.04] text-slate-200 hover:bg-white/[0.08] transition-colors"
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-xl text-xs sm:text-sm font-medium sh-card text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white transition-colors"
           >
             <QrCode className="w-4 h-4" />
             <span className="hidden sm:inline">QR</span>
@@ -370,8 +477,8 @@ export function ScenesView({
         </div>
       </div>
 
-      {/* Unified sub-navigation */}
-      <div className="grid grid-cols-3 gap-2 rounded-2xl border border-white/[0.08] bg-[#13161E] p-1.5">
+      {/* Segmented sub-navigation */}
+      <div className="grid grid-cols-3 gap-1.5 rounded-2xl sh-card p-1.5">
         {subTabs.map(({ id, label, Icon, badge, activeDot }) => {
           const active = section === id;
           return (
@@ -379,16 +486,16 @@ export function ScenesView({
               key={id}
               type="button"
               onClick={() => setSection(id)}
-              className={`relative flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-medium transition-colors ${
+              className={`relative flex items-center justify-center gap-2 min-h-[42px] px-3 py-2 rounded-xl text-xs sm:text-sm font-medium transition-colors ${
                 active
-                  ? 'bg-white/[0.12] text-white'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]'
+                  ? 'bg-slate-900 text-white dark:bg-white/[0.12] dark:text-white'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.04]'
               }`}
             >
               <Icon className="w-4 h-4 shrink-0" />
               <span className="truncate">{label}</span>
               {badge && (
-                <span className="hidden sm:inline text-[11px] font-mono text-slate-400">
+                <span className={`hidden sm:inline text-[11px] font-mono tabular-nums ${active ? 'opacity-75' : 'opacity-60'}`}>
                   {badge}
                 </span>
               )}
@@ -400,10 +507,9 @@ export function ScenesView({
         })}
       </div>
 
-      {/* --- SECTION 1: SCENES + EDITOR + PLAYLIST --- */}
+      {/* --- SECTION 1: VISUAL EFFECT CARDS + EDITOR + PLAYLIST --- */}
       {section === 'scenes' && (
-        <div className="space-y-5">
-          {/* Interactive Scene Editor */}
+        <div className="space-y-6">
           {editorOpen && (
             <SceneEditorPanel
               editingSceneId={editingSceneId}
@@ -432,66 +538,58 @@ export function ScenesView({
             />
           )}
 
-          {/* Scene cards grid */}
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {scenes.map((sc) => {
               const { name, desc } = getSceneLabel(sc);
               const isPinned = pinnedSet.has(sc.id);
               const inPlaylist = playlistSet.has(sc.id);
-              const isRainbow =
-                sc.effect === 'rainbow-wave' ||
-                sc.effect === 'spectrum-flow' ||
-                sc.effect === 'rainbow';
               return (
                 <div
                   key={sc.id}
-                  className="rounded-2xl border border-white/[0.08] bg-[#13161E] p-4 flex flex-col justify-between gap-3 hover:border-white/[0.16] transition-colors"
+                  className="rounded-3xl sh-card p-3.5 flex flex-col justify-between gap-3 hover:border-slate-900/20 dark:hover:border-white/20 transition-colors"
                 >
-                  <div className="space-y-2.5">
-                    <div
-                      className="h-2.5 w-full rounded-full"
-                      style={{
-                        background: isRainbow
-                          ? 'linear-gradient(90deg, #ff3b30, #ffcc00, #34c759, #00c7be, #007aff, #af52de)'
-                          : rgbCss(sc.color),
-                        opacity: Math.max(0.25, sc.brightness / 100),
-                      }}
-                    />
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <h3 className="text-sm font-semibold text-slate-100 truncate">{name}</h3>
-                        <p className="text-xs text-slate-400 line-clamp-2 mt-0.5">{desc}</p>
-                      </div>
-                      <span className="shrink-0 font-mono text-[11px] text-slate-400 tabular-nums">
-                        {sc.brightness}%
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-slate-500">
-                      {lang === 'en' ? EFFECT_LABELS[sc.effect].en : EFFECT_LABELS[sc.effect].ru}
-                      {sc.effect !== 'static' ? ` · ${t('скорость', 'speed')} ${sc.speed}%` : ''}
-                      {sc.isPreset ? ` · ${t('пресет', 'preset')}` : ''}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between gap-2 pt-1">
+                  <div className="space-y-3">
                     <button
                       type="button"
                       onClick={() => onApplyScene(sc)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-[#0B0D12] hover:bg-white transition-colors"
+                      className="block w-full text-left active:scale-[0.99] transition-transform focus-visible:outline-none"
+                    >
+                      <SceneEffectPreview scene={sc} />
+                    </button>
+
+                    <div className="px-1 space-y-1">
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                        {name}
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2">
+                        {desc}
+                      </p>
+                      <div className="text-[11px] text-slate-500 pt-0.5">
+                        {lang === 'en' ? EFFECT_LABELS[sc.effect].en : EFFECT_LABELS[sc.effect].ru}
+                        {sc.effect !== 'static' ? ` · ${t('скорость', 'speed')} ${sc.speed}%` : ''}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="px-1 pt-2 border-t border-slate-900/[0.06] dark:border-white/[0.06] flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onApplyScene(sc)}
+                      className="inline-flex items-center gap-1.5 min-h-[34px] px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-[#080A0F] dark:hover:bg-white transition-colors"
                     >
                       <Play className="w-3.5 h-3.5 fill-current" />
                       {t('Включить', 'Apply')}
                     </button>
 
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-0.5">
                       <button
                         type="button"
                         onClick={() => onTogglePinScene(sc.id)}
                         title={isPinned ? t('Открепить', 'Unpin') : t('Закрепить', 'Pin')}
-                        className={`p-1.5 rounded-lg transition-colors ${
+                        className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${
                           isPinned
-                            ? 'text-amber-300 bg-amber-500/15'
-                            : 'text-slate-500 hover:text-slate-200 hover:bg-white/[0.06]'
+                            ? 'text-amber-600 dark:text-amber-300 bg-amber-500/15'
+                            : 'text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06]'
                         }`}
                       >
                         <Pin className="w-3.5 h-3.5" />
@@ -504,10 +602,10 @@ export function ScenesView({
                             ? t('Убрать из плейлиста', 'Remove from playlist')
                             : t('Добавить в плейлист', 'Add to playlist')
                         }
-                        className={`p-1.5 rounded-lg transition-colors ${
+                        className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${
                           inPlaylist
-                            ? 'text-sky-300 bg-sky-500/15'
-                            : 'text-slate-500 hover:text-slate-200 hover:bg-white/[0.06]'
+                            ? 'text-sky-600 dark:text-sky-300 bg-sky-500/15'
+                            : 'text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06]'
                         }`}
                       >
                         <ListMusic className="w-3.5 h-3.5" />
@@ -517,7 +615,7 @@ export function ScenesView({
                           type="button"
                           onClick={() => openDuplicateSceneEditor(sc)}
                           title={t('Скопировать и изменить', 'Duplicate & edit')}
-                          className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06]"
+                          className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06]"
                         >
                           <Copy className="w-3.5 h-3.5" />
                         </button>
@@ -527,7 +625,7 @@ export function ScenesView({
                             type="button"
                             onClick={() => openEditSceneEditor(sc)}
                             title={t('Редактировать', 'Edit')}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06]"
+                            className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06]"
                           >
                             <Pencil className="w-3.5 h-3.5" />
                           </button>
@@ -535,7 +633,7 @@ export function ScenesView({
                             type="button"
                             onClick={() => onDeleteScene(sc.id)}
                             title={t('Удалить', 'Delete')}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-rose-300 hover:bg-rose-500/10"
+                            className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-600 dark:hover:text-rose-300 hover:bg-rose-500/10"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -549,14 +647,14 @@ export function ScenesView({
           </div>
 
           {/* Scene Playlist Auto-Cycle */}
-          <div className="rounded-2xl border border-white/[0.08] bg-[#13161E] p-4 sm:p-5 space-y-3">
+          <div className="rounded-3xl sh-card p-5 space-y-3.5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <ListMusic className="w-4 h-4 text-sky-300" />
-                <h2 className="text-sm font-semibold text-slate-100">
+                <ListMusic className="w-4 h-4 text-sky-600 dark:text-sky-300" />
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                   {t('Автосмена сцен (плейлист)', 'Scene playlist auto-cycle')}
                 </h2>
-                <span className="text-xs font-mono text-slate-400">
+                <span className="text-xs font-mono text-slate-500 tabular-nums">
                   {validPlaylistCount}
                 </span>
               </div>
@@ -565,7 +663,7 @@ export function ScenesView({
                 <button
                   type="button"
                   onClick={onStopPlaylist}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-500/20 text-rose-100 border border-rose-400/35 hover:bg-rose-500/30"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-rose-500/15 text-rose-700 dark:text-rose-100 border border-rose-500/35 hover:bg-rose-500/25"
                 >
                   <Square className="w-3.5 h-3.5 fill-current" />
                   {t(`Стоп (${playlistRemainingSec} с)`, `Stop (${playlistRemainingSec}s)`)}
@@ -575,7 +673,7 @@ export function ScenesView({
                   type="button"
                   disabled={validPlaylistCount < 2}
                   onClick={() => onStartPlaylist(playlistInterval, playlistShuffle)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-[#0B0D12] hover:bg-white disabled:opacity-40"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-[#080A0F] dark:hover:bg-white disabled:opacity-40"
                 >
                   <Play className="w-3.5 h-3.5 fill-current" />
                   {t('Запустить', 'Start')}
@@ -585,16 +683,16 @@ export function ScenesView({
 
             <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-slate-400 mr-1">{t('Интервал:', 'Interval:')}</span>
+                <span className="text-slate-500 dark:text-slate-400 mr-1">{t('Интервал:', 'Interval:')}</span>
                 {PLAYLIST_INTERVALS.map((sec) => (
                   <button
                     key={sec}
                     type="button"
                     onClick={() => setPlaylistInterval(sec)}
-                    className={`px-2.5 py-1 rounded-lg border font-mono transition-colors ${
+                    className={`px-2.5 py-1.5 rounded-xl border font-mono transition-colors ${
                       playlistInterval === sec
-                        ? 'border-white/30 bg-white/[0.12] text-white'
-                        : 'border-white/[0.08] bg-[#0D1017] text-slate-400 hover:text-slate-200'
+                        ? 'bg-slate-900 border-slate-900 text-white dark:bg-white/[0.14] dark:border-white/30 dark:text-white'
+                        : 'sh-inset text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                     }`}
                   >
                     {sec >= 60 ? `${sec / 60}${t('м', 'm')}` : `${sec}${t('с', 's')}`}
@@ -605,10 +703,10 @@ export function ScenesView({
               <button
                 type="button"
                 onClick={() => setPlaylistShuffle((v) => !v)}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border transition-colors ${
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border transition-colors ${
                   playlistShuffle
-                    ? 'border-sky-400/40 bg-sky-500/15 text-sky-200'
-                    : 'border-white/[0.08] bg-[#0D1017] text-slate-400 hover:text-slate-200'
+                    ? 'border-sky-500/40 bg-sky-500/15 text-sky-700 dark:text-sky-200'
+                    : 'sh-inset text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
               >
                 <Shuffle className="w-3.5 h-3.5" />
@@ -631,11 +729,11 @@ export function ScenesView({
       {/* --- SECTION 2: GRADIENT PALETTES + EDITOR --- */}
       {section === 'palettes' && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/[0.08] bg-[#13161E] p-4">
-            <label className="flex-1 min-w-[180px] space-y-1.5 block">
-              <div className="flex justify-between text-xs">
-                <span className="text-slate-400">{t('Скорость перелива', 'Flow speed')}</span>
-                <span className="font-mono text-slate-200 tabular-nums">{currentSpeed}%</span>
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl sh-card p-5">
+            <label className="flex-1 min-w-[180px] space-y-2 block">
+              <div className="flex justify-between text-xs font-medium">
+                <span className="text-slate-600 dark:text-slate-400">{t('Скорость перелива', 'Flow speed')}</span>
+                <span className="font-mono text-slate-900 dark:text-slate-200 tabular-nums">{currentSpeed}%</span>
               </div>
               <input
                 type="range"
@@ -643,14 +741,17 @@ export function ScenesView({
                 max={100}
                 value={currentSpeed}
                 onChange={(e) => onSpeedChange(Number(e.target.value))}
-                className="w-full accent-slate-100"
+                className="studio-slider w-full"
+                style={{
+                  background: `linear-gradient(90deg, #6366F1 ${currentSpeed}%, var(--slider-track) ${currentSpeed}%)`,
+                }}
               />
             </label>
 
             <button
               type="button"
               onClick={openNewPaletteEditor}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-100 text-[#0B0D12] hover:bg-white transition-colors"
+              className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-[#080A0F] dark:hover:bg-white transition-colors whitespace-nowrap"
             >
               <Plus className="w-4 h-4" />
               {t('Новая палитра', 'New palette')}
@@ -673,7 +774,7 @@ export function ScenesView({
             />
           )}
 
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {customGradients.map((preset) => {
               const isPlaying = activeGradientId === preset.id;
               const label =
@@ -681,35 +782,41 @@ export function ScenesView({
               return (
                 <div
                   key={preset.id}
-                  className={`rounded-2xl border p-4 space-y-3 transition-colors ${
+                  className={`rounded-3xl p-4 space-y-3 transition-colors ${
                     isPlaying
-                      ? 'border-emerald-400/40 bg-emerald-500/[0.06]'
-                      : 'border-white/[0.08] bg-[#13161E]'
+                      ? 'border border-emerald-500/45 bg-emerald-500/[0.08]'
+                      : 'sh-card'
                   }`}
                 >
-                  <div
-                    className="h-4 w-full rounded-full border border-white/[0.1]"
-                    style={{ background: buildGradientCss(preset.colors) }}
-                  />
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="relative h-14 w-full rounded-2xl overflow-hidden border border-black/10 dark:border-white/10">
+                    <div
+                      className={`absolute inset-y-0 left-0 h-full ${isPlaying ? 'effect-anim w-[130%]' : 'w-full'}`}
+                      style={{
+                        background: buildGradientCss(preset.colors),
+                        animation: isPlaying ? 'effect-drift 5s ease-in-out infinite' : undefined,
+                      }}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 px-0.5">
                     <div className="min-w-0">
-                      <h3 className="text-sm font-semibold text-slate-100 truncate">{label}</h3>
+                      <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">{label}</h3>
                       <p className="text-[11px] text-slate-500">
                         {t(`${preset.colors.length} цв.`, `${preset.colors.length} stops`)}
                         {preset.isPreset ? ` · ${t('пресет', 'preset')}` : ''}
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-2 px-0.5">
                     <button
                       type="button"
                       onClick={() =>
                         isPlaying ? onStopGradient() : onPlayGradient(preset)
                       }
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                      className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
                         isPlaying
-                          ? 'bg-rose-500/20 text-rose-100 border border-rose-400/35 hover:bg-rose-500/30'
-                          : 'bg-slate-100 text-[#0B0D12] hover:bg-white'
+                          ? 'bg-rose-500/15 text-rose-700 dark:text-rose-100 border border-rose-500/35 hover:bg-rose-500/25'
+                          : 'bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-[#080A0F] dark:hover:bg-white'
                       }`}
                     >
                       {isPlaying ? (
@@ -731,7 +838,7 @@ export function ScenesView({
                           type="button"
                           onClick={() => openEditPaletteEditor(preset)}
                           title={t('Редактировать', 'Edit')}
-                          className="p-1.5 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.06]"
+                          className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06]"
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
@@ -739,7 +846,7 @@ export function ScenesView({
                           type="button"
                           onClick={() => onDeleteGradient(preset.id)}
                           title={t('Удалить', 'Delete')}
-                          className="p-1.5 rounded-lg text-slate-500 hover:text-rose-300 hover:bg-rose-500/10"
+                          className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-600 dark:hover:text-rose-300 hover:bg-rose-500/10"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>

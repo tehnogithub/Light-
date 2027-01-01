@@ -53,6 +53,31 @@ export function normalizeWledUrl(raw: string): string | null {
     return null;
   }
   const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
+
+  // Reject incomplete IPv4 / trailing-dot hosts BEFORE `new URL(...)`, because WHATWG
+  // silently coerces "http://192.168.1." into "http://192.168.0.1/".
+  const authorityMatch = withScheme.match(/^https?:\/\/([^/?#]+)/i);
+  if (!authorityMatch) return null;
+  const authority = authorityMatch[1];
+  const hostPart = authority.startsWith('[')
+    ? authority
+    : authority.split(':')[0];
+  if (!hostPart) return null;
+  if (!hostPart.startsWith('[')) {
+    if (hostPart.endsWith('.') || hostPart.startsWith('.') || hostPart.includes('..')) {
+      return null;
+    }
+    if (/^[0-9.]+$/.test(hostPart)) {
+      const octets = hostPart.split('.');
+      if (octets.length !== 4) return null;
+      for (const octet of octets) {
+        if (!/^\d{1,3}$/.test(octet)) return null;
+        const n = Number(octet);
+        if (!Number.isInteger(n) || n < 0 || n > 255) return null;
+      }
+    }
+  }
+
   try {
     const parsed = new URL(withScheme);
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;

@@ -4,6 +4,7 @@ import { Camera, Check, Copy, QrCode, X } from 'lucide-react';
 import type { CustomGradientPreset, EffectBookmark, LedScene, ScheduleItem } from '../types';
 import { sanitizeQrPayload, type ValidatedQrSyncPayload } from '../utils/backup';
 import { compressGzip, decompressGzip } from '../utils/gzip';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import { useLanguage } from '../i18n';
 
 export type QrSyncPayload = ValidatedQrSyncPayload;
@@ -173,6 +174,8 @@ export function QrSyncModal({
     return () => stopCamera();
   }, [tab, open]);
 
+  useEscapeKey(open, onClose);
+
   if (!open) return null;
 
   const handleCopy = async () => {
@@ -319,7 +322,7 @@ export function QrSyncModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 dark:bg-black/75 backdrop-blur-sm p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="qr-sync-title"
@@ -327,11 +330,11 @@ export function QrSyncModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-md rounded-2xl border border-white/[0.1] bg-[#12151D] p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
+      <div className="sh-card w-full max-w-md rounded-3xl p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-2">
-            <QrCode className="w-5 h-5 text-sky-400" />
-            <h2 id="qr-sync-title" className="text-lg font-semibold text-slate-100">
+            <QrCode className="w-5 h-5 text-sky-600 dark:text-sky-400" />
+            <h2 id="qr-sync-title" className="text-lg font-semibold text-slate-900 dark:text-slate-100">
               {t('Перенос настроек по QR', 'QR settings transfer')}
             </h2>
           </div>
@@ -339,18 +342,20 @@ export function QrSyncModal({
             type="button"
             onClick={onClose}
             aria-label={t('Закрыть', 'Close')}
-            className="p-2 -mr-2 -mt-1 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-white/[0.06] transition-colors"
+            className="p-2 -mr-2 -mt-1 rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-900/[0.06] dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-white/[0.06] transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#0B0D12] p-1 border border-white/[0.08]">
+        <div className="sh-inset grid grid-cols-2 gap-1.5 rounded-2xl p-1">
           <button
             type="button"
             onClick={() => setTab('share')}
-            className={`py-2 rounded-lg text-xs font-semibold transition-colors ${
-              tab === 'share' ? 'bg-slate-100 text-[#0B0D12]' : 'text-slate-400 hover:text-slate-100'
+            className={`py-2 rounded-xl text-xs font-semibold transition-colors ${
+              tab === 'share'
+                ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-[#0B0D12]'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
             }`}
           >
             {t('Показать QR', 'Show QR')}
@@ -358,8 +363,10 @@ export function QrSyncModal({
           <button
             type="button"
             onClick={() => setTab('scan')}
-            className={`py-2 rounded-lg text-xs font-semibold transition-colors ${
-              tab === 'scan' ? 'bg-slate-100 text-[#0B0D12]' : 'text-slate-400 hover:text-slate-100'
+            className={`py-2 rounded-xl text-xs font-semibold transition-colors ${
+              tab === 'scan'
+                ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-[#0B0D12]'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
             }`}
           >
             {t('Принять со второго', 'Receive / Scan')}
@@ -368,7 +375,7 @@ export function QrSyncModal({
 
         {tab === 'share' ? (
           <div className="space-y-4">
-            <p className="text-xs leading-relaxed text-slate-400">
+            <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
               {t(
                 `Работает полностью оффлайн. Переносит: сцен (${countScenes}), закладок (${effectBookmarks.length}), градиентов (${countGradients})${includeSchedules ? `, расписаний (${schedules.length})` : ''} и закреплённых.`,
                 `Works completely offline. Includes: scenes (${countScenes}), bookmarks (${effectBookmarks.length}), gradients (${countGradients})${includeSchedules ? `, schedules (${schedules.length})` : ''}, and pins.`,
@@ -376,12 +383,12 @@ export function QrSyncModal({
             </p>
 
             {schedules.length > 0 && (
-              <label className="inline-flex items-center gap-2 text-xs text-slate-300 select-none cursor-pointer hover:text-white transition-colors">
+              <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 select-none cursor-pointer hover:text-slate-900 dark:hover:text-white transition-colors">
                 <input
                   type="checkbox"
                   checked={includeSchedules}
                   onChange={(e) => setIncludeSchedules(e.target.checked)}
-                  className="rounded border-white/25 bg-[#0B0D12] accent-slate-100 w-3.5 h-3.5"
+                  className="rounded border-slate-400 dark:border-white/25 bg-white dark:bg-[#0B0D12] accent-amber-500 dark:accent-slate-100 w-3.5 h-3.5"
                 />
                 <span>
                   {t(
@@ -393,7 +400,7 @@ export function QrSyncModal({
             )}
 
             {qrUrl && !tooLarge ? (
-              <div className="flex justify-center p-4 rounded-2xl bg-white">
+              <div className="flex justify-center p-4 rounded-2xl bg-white border border-slate-900/10 dark:border-transparent shadow-sm">
                 <img
                   src={qrUrl}
                   alt={t('QR-код настроек СветоПульт', 'SvetoPult settings QR code')}
@@ -401,7 +408,7 @@ export function QrSyncModal({
                 />
               </div>
             ) : (
-              <div className="rounded-xl border border-amber-400/25 bg-amber-500/10 p-4 text-xs text-amber-100 leading-relaxed">
+              <div className="rounded-xl border border-amber-500/30 dark:border-amber-400/25 bg-amber-500/10 p-4 text-xs text-amber-800 dark:text-amber-100 leading-relaxed">
                 {tooLarge
                   ? t(
                       'Настроек слишком много для одного QR-кода. Скопируйте текстовый код ниже или используйте «Пресеты JSON».',
@@ -414,9 +421,9 @@ export function QrSyncModal({
             <button
               type="button"
               onClick={() => void handleCopy()}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-white/[0.08] text-slate-100 hover:bg-white/[0.14] transition-colors"
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold bg-slate-900/[0.07] text-slate-900 hover:bg-slate-900/[0.12] dark:bg-white/[0.08] dark:text-slate-100 dark:hover:bg-white/[0.14] transition-colors"
             >
-              {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+              {copied ? <Check className="w-4 h-4 text-emerald-500 dark:text-emerald-400" /> : <Copy className="w-4 h-4" />}
               <span>
                 {copied
                   ? t('Код переноса скопирован', 'Sync code copied')
@@ -428,14 +435,14 @@ export function QrSyncModal({
           <div className="space-y-4">
             {scanning ? (
               <div className="space-y-3">
-                <div className="relative overflow-hidden rounded-xl border border-white/[0.12] bg-black aspect-square max-h-64 mx-auto">
+                <div className="relative overflow-hidden rounded-2xl border border-slate-900/12 dark:border-white/[0.12] bg-black aspect-square max-h-64 mx-auto">
                   <video ref={videoRef} playsInline muted className="w-full h-full object-cover" />
                   <canvas ref={canvasRef} className="hidden" />
                 </div>
                 <button
                   type="button"
                   onClick={stopCamera}
-                  className="w-full py-2 rounded-lg text-xs font-medium text-slate-300 bg-white/[0.06] hover:bg-white/[0.12]"
+                  className="w-full py-2 rounded-xl text-xs font-medium text-slate-700 bg-slate-900/[0.06] hover:bg-slate-900/[0.12] dark:text-slate-300 dark:bg-white/[0.06] dark:hover:bg-white/[0.12]"
                 >
                   {t('Остановить камеру', 'Stop camera')}
                 </button>
@@ -444,15 +451,15 @@ export function QrSyncModal({
               <button
                 type="button"
                 onClick={() => void startCamera()}
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-xs font-semibold bg-slate-100 text-[#0B0D12] hover:bg-white transition-colors"
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-[#0B0D12] dark:hover:bg-white transition-colors"
               >
                 <Camera className="w-4 h-4" />
                 <span>{t('Открыть камеру и сканировать QR', 'Open camera to scan QR')}</span>
               </button>
             )}
 
-            <div className="space-y-2 pt-2 border-t border-white/[0.06]">
-              <label className="block text-[11px] text-slate-400">
+            <div className="space-y-2 pt-2 border-t border-slate-900/[0.08] dark:border-white/[0.06]">
+              <label className="block text-[11px] text-slate-600 dark:text-slate-400">
                 {t('Или вставьте текстовый код переноса', 'Or paste text sync code')}
               </label>
               <textarea
@@ -460,20 +467,20 @@ export function QrSyncModal({
                 value={pasteCode}
                 onChange={(e) => setPasteCode(e.target.value)}
                 placeholder="SP1:... / SP1Z:..."
-                className="w-full rounded-xl border border-white/[0.1] bg-[#0B0D12] px-3 py-2 font-mono text-[11px] text-slate-100 placeholder:text-slate-600 focus:border-white/30 focus:outline-none"
+                className="w-full rounded-xl border border-slate-900/12 bg-slate-100/80 dark:border-white/[0.1] dark:bg-[#0B0D12] px-3 py-2 font-mono text-[11px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:border-amber-500/50 dark:focus:border-white/30 focus:outline-none"
               />
               <button
                 type="button"
                 disabled={!pasteCode.trim()}
                 onClick={() => void handleDecoded(pasteCode)}
-                className="w-full py-2 rounded-xl text-xs font-semibold bg-sky-500/20 text-sky-100 border border-sky-400/30 hover:bg-sky-500/30 disabled:opacity-40 transition-colors"
+                className="w-full py-2 rounded-xl text-xs font-semibold bg-sky-500/15 text-sky-800 border border-sky-500/30 hover:bg-sky-500/25 dark:bg-sky-500/20 dark:text-sky-100 dark:border-sky-400/30 dark:hover:bg-sky-500/30 disabled:opacity-40 transition-colors"
               >
                 {t('Применить код', 'Import code')}
               </button>
             </div>
 
             {scanError && (
-              <p className="text-xs text-amber-200 bg-amber-500/10 border border-amber-400/20 rounded-lg p-2.5">
+              <p className="text-xs text-amber-800 dark:text-amber-200 bg-amber-500/10 border border-amber-500/25 dark:border-amber-400/20 rounded-xl p-2.5">
                 {scanError}
               </p>
             )}

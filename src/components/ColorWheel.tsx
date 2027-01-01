@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef } from 'react';
 import type { RGB } from '../types';
-import { clamp, hsvToRgb, rgbToHsv } from '../utils/color';
+import { clamp, hsvToRgb, rgbCss, rgbToHex, rgbToHsv } from '../utils/color';
 import { useLanguage } from '../i18n';
 
 interface ColorWheelProps {
@@ -11,12 +11,15 @@ interface ColorWheelProps {
   size?: number;
 }
 
+const RING_INNER_RATIO = 0.68;
+const RING_MID_RATIO = 0.84;
+
 export const ColorWheel = memo(function ColorWheel({
   color,
   brightness,
   power,
   onChange,
-  size = 252,
+  size = 268,
 }: ColorWheelProps) {
   const { t } = useLanguage();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -26,43 +29,56 @@ export const ColorWheel = memo(function ColorWheel({
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
-  // Draw the HSV wheel once per size
+  const { r: colorR, g: colorG, b: colorB } = color;
+  const currentHsv = useMemo(
+    () => rgbToHsv({ r: colorR, g: colorG, b: colorB }),
+    [colorR, colorG, colorB],
+  );
+  const currentSatRef = useRef(currentHsv.s);
+  currentSatRef.current = currentHsv.s > 0.04 ? currentHsv.s : 1;
+
+  // Draw anti-aliased glowing hue ring once per size
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = size * dpr;
-    canvas.height = size * dpr;
+    const pxSize = Math.round(size * dpr);
+    canvas.width = pxSize;
+    canvas.height = pxSize;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const cx = size / 2;
-    const cy = size / 2;
-    const radius = size / 2 - 4;
+    const outerRadius = size / 2 - 4;
+    const innerRadius = outerRadius * RING_INNER_RATIO;
+    const pxCenter = pxSize / 2;
+    const pxOuter = outerRadius * dpr;
+    const pxInner = innerRadius * dpr;
 
-    ctx.clearRect(0, 0, size, size);
-
-    // Draw smooth radial hue spectrum
-    const img = ctx.createImageData(size * dpr, size * dpr);
+    const img = ctx.createImageData(pxSize, pxSize);
     const data = img.data;
-    const pxCenter = (size * dpr) / 2;
-    const pxRadius = radius * dpr;
 
-    for (let y = 0; y < size * dpr; y++) {
-      for (let x = 0; x < size * dpr; x++) {
+    for (let y = 0; y < pxSize; y++) {
+      for (let x = 0; x < pxSize; x++) {
         const dx = x - pxCenter;
         const dy = y - pxCenter;
         const dist = Math.sqrt(dx * dx + dy * dy);
-        if (dist > pxRadius + 1) continue;
+        if (dist > pxOuter + 1.2 || dist < pxInner - 1.2) continue;
 
-        const sat = clamp(dist / pxRadius, 0, 1);
         let hue = (Math.atan2(dy, dx) * 180) / Math.PI;
         if (hue < 0) hue += 360;
 
-        const { r, g, b } = hsvToRgb({ h: hue, s: sat, v: 1 });
-        const alpha = dist <= pxRadius - 0.5 ? 255 : Math.max(0, Math.round((pxRadius + 1 - dist) * 170));
-        const idx = (y * size * dpr + x) * 4;
+        // Slight inner-to-outer vibrance curve for rich smart-home ring glow
+        const ringT = clamp((dist - pxInner) / Math.max(1, pxOuter - pxInner), 0, 1);
+        const sat = 0.88 + 0.12 * ringT;
+        const val = 0.96 + 0.04 * (1 - Math.abs(ringT - 0.5) * 2);
+        const { r, g, b } = hsvToRgb({ h: hue, s: sat, v: val });
+
+        const outerAlpha = dist <= pxOuter - 0.5 ? 1 : clamp((pxOuter + 1 - dist) / 1.5, 0, 1);
+        const innerAlpha = dist >= pxInner + 0.5 ? 1 : clamp((dist - (pxInner - 1)) / 1.5, 0, 1);
+        const alpha = Math.round(outerAlpha * innerAlpha * 255);
+
+        const idx = (y * pxSize + x) * 4;
         data[idx] = r;
         data[idx + 1] = g;
         data[idx + 2] = b;
@@ -71,13 +87,6 @@ export const ColorWheel = memo(function ColorWheel({
     }
 
     ctx.putImageData(img, 0, 0);
-
-    // Subtle crisp outer bezel
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
   }, [size]);
 
   useEffect(() => {
@@ -89,18 +98,17 @@ export const ColorWheel = memo(function ColorWheel({
     };
   }, []);
 
-  // Derive knob position directly without an extra effect render
-  const { r: colorR, g: colorG, b: colorB } = color;
+  const outerRadius = size / 2 - 4;
+  const knobRadius = outerRadius * RING_MID_RATIO;
+  const hubSize = Math.round(outerRadius * RING_INNER_RATIO * 2 - 12);
+
   const knobPos = useMemo(() => {
-    const hsv = rgbToHsv({ r: colorR, g: colorG, b: colorB });
-    const radius = size / 2 - 4;
-    const angle = (hsv.h * Math.PI) / 180;
-    const r = hsv.s * radius;
+    const angle = (currentHsv.h * Math.PI) / 180;
     return {
-      x: size / 2 + Math.cos(angle) * r,
-      y: size / 2 + Math.sin(angle) * r,
+      x: size / 2 + Math.cos(angle) * knobRadius,
+      y: size / 2 + Math.sin(angle) * knobRadius,
     };
-  }, [colorR, colorG, colorB, size]);
+  }, [currentHsv.h, size, knobRadius]);
 
   const pickColor = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
@@ -110,19 +118,14 @@ export const ColorWheel = memo(function ColorWheel({
     const scaleY = size / rect.height;
     const x = (clientX - rect.left) * scaleX;
     const y = (clientY - rect.top) * scaleY;
-    const cx = size / 2;
-    const cy = size / 2;
-    const radius = size / 2 - 4;
-    const dx = x - cx;
-    const dy = y - cy;
+    const dx = x - size / 2;
+    const dy = y - size / 2;
     const dist = Math.sqrt(dx * dx + dy * dy);
-    const clampedDist = Math.min(dist, radius);
-    const angle = Math.atan2(dy, dx);
-    let hue = (angle * 180) / Math.PI;
+    if (dist < 4) return;
+    let hue = (Math.atan2(dy, dx) * 180) / Math.PI;
     if (hue < 0) hue += 360;
-    const sat = clampedDist / radius;
 
-    onChangeRef.current(hsvToRgb({ h: hue, s: sat, v: 1 }));
+    onChangeRef.current(hsvToRgb({ h: hue, s: currentSatRef.current, v: 1 }));
   };
 
   const schedulePick = (clientX: number, clientY: number) => {
@@ -136,20 +139,22 @@ export const ColorWheel = memo(function ColorWheel({
     });
   };
 
-  const brightnessOpacity = power ? 0.35 + (brightness / 100) * 0.65 : 0.25;
+  const ticks = useMemo(() => Array.from({ length: 36 }, (_, i) => i * 10), []);
+  const hexValue = rgbToHex(color);
+  const ringOpacity = power ? 0.55 + (brightness / 100) * 0.45 : 0.35;
 
   return (
     <div
-      className="relative select-none touch-none mx-auto"
+      className="relative select-none touch-none mx-auto flex items-center justify-center"
       style={{ width: size, height: size, maxWidth: '100%' }}
     >
-      {/* Ambient soft back-glow mirroring the active strip color */}
+      {/* Subtle outer ambient halo */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-4 rounded-full blur-2xl transition-opacity duration-200 will-change-[opacity]"
+        className="pointer-events-none absolute inset-1 rounded-full blur-2xl transition-opacity duration-200 will-change-[opacity]"
         style={{
-          backgroundColor: `rgb(${color.r}, ${color.g}, ${color.b})`,
-          opacity: power ? 0.14 + (brightness / 100) * 0.22 : 0.02,
+          background: `radial-gradient(circle, ${rgbCss(color, 0.72)} 0%, transparent 72%)`,
+          opacity: power ? 0.16 + (brightness / 100) * 0.28 : 0.04,
         }}
       />
 
@@ -157,10 +162,10 @@ export const ColorWheel = memo(function ColorWheel({
         ref={canvasRef}
         role="slider"
         tabIndex={0}
-        aria-label={t('Цветовой круг для выбора оттенка LED-ленты', 'Color wheel to pick LED strip hue')}
-        aria-valuetext={`RGB ${color.r}, ${color.g}, ${color.b}`}
-        style={{ width: size, height: size, opacity: brightnessOpacity }}
-        className="relative block rounded-full cursor-crosshair transition-opacity duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:ring-offset-4 focus-visible:ring-offset-[#12151D]"
+        aria-label={t('Цветовое кольцо для выбора оттенка LED-ленты', 'Color ring to pick LED strip hue')}
+        aria-valuetext={`${hexValue}, RGB ${color.r}, ${color.g}, ${color.b}`}
+        style={{ width: size, height: size, opacity: ringOpacity }}
+        className="relative block rounded-full cursor-crosshair transition-opacity duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-4 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#12151D]"
         onPointerDown={(e) => {
           draggingRef.current = true;
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -187,8 +192,8 @@ export const ColorWheel = memo(function ColorWheel({
           const hsv = rgbToHsv(color);
           let nextH = hsv.h;
           let nextS = hsv.s;
-          if (e.key === 'ArrowRight') nextH = (hsv.h + 10) % 360;
-          else if (e.key === 'ArrowLeft') nextH = (hsv.h + 350) % 360;
+          if (e.key === 'ArrowRight') nextH = (hsv.h + 8) % 360;
+          else if (e.key === 'ArrowLeft') nextH = (hsv.h + 352) % 360;
           else if (e.key === 'ArrowUp') nextS = clamp(hsv.s + 0.08, 0, 1);
           else if (e.key === 'ArrowDown') nextS = clamp(hsv.s - 0.08, 0, 1);
           else return;
@@ -197,15 +202,56 @@ export const ColorWheel = memo(function ColorWheel({
         }}
       />
 
-      {/* Pointer knob */}
+      {/* Matte center hub with subtle dial ticks */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute w-7 h-7 rounded-full border-2 border-white shadow-[0_2px_12px_rgba(0,0,0,0.75)] will-change-transform"
+        className="pointer-events-none absolute rounded-full bg-white dark:bg-[#10131B] border border-slate-900/[0.08] dark:border-white/[0.08] shadow-[inset_0_2px_12px_rgba(15,23,42,0.06)] dark:shadow-[inset_0_4px_18px_rgba(0,0,0,0.65)] flex flex-col items-center justify-center gap-1.5"
+        style={{ width: hubSize, height: hubSize }}
+      >
+        <svg
+          viewBox="0 0 120 120"
+          className="absolute inset-0 w-full h-full text-slate-900/15 dark:text-white/20"
+          aria-hidden="true"
+        >
+          {ticks.map((deg) => (
+            <line
+              key={deg}
+              x1="60"
+              y1="6"
+              x2="60"
+              y2={deg % 30 === 0 ? '11' : '9'}
+              stroke="currentColor"
+              strokeWidth={deg % 30 === 0 ? '1.3' : '0.9'}
+              strokeLinecap="round"
+              transform={`rotate(${deg} 60 60)`}
+            />
+          ))}
+        </svg>
+
+        <span
+          className="relative w-7 h-7 rounded-full border border-black/10 dark:border-white/20 transition-colors"
+          style={{
+            backgroundColor: rgbCss(color),
+            boxShadow: power ? `0 0 18px ${rgbCss(color, 0.65)}` : 'none',
+          }}
+        />
+        <span className="relative text-[11px] font-medium text-slate-500 dark:text-slate-400">
+          {t('Выбор цвета', 'Select color')}
+        </span>
+        <span className="relative font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+          {hexValue}
+        </span>
+      </div>
+
+      {/* Ring pointer knob */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute w-8 h-8 rounded-full border-[3px] border-white shadow-[0_2px_14px_rgba(0,0,0,0.6)] will-change-transform"
         style={{
           left: knobPos.x,
           top: knobPos.y,
           transform: 'translate(-50%, -50%)',
-          backgroundColor: `rgb(${color.r}, ${color.g}, ${color.b})`,
+          backgroundColor: rgbCss(color),
         }}
       />
     </div>

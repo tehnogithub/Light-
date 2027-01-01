@@ -108,26 +108,27 @@ export function ProtocolsView({
       {/* Header + backup card */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         <div className="lg:col-span-8 space-y-3">
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-100">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
             {t('Протоколы и HEX-инспектор', 'Protocols & HEX Inspector')}
           </h1>
-          <p className="text-sm leading-relaxed text-slate-400 max-w-2xl">
+          <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-400 max-w-2xl">
             {lang === 'en' ? (
               <>
                 Supported controller families:{' '}
-                <span className="text-slate-200 font-medium">Lotus Lantern</span>,{' '}
-                <span className="text-slate-200 font-medium">Magic Lantern</span>,{' '}
-                <span className="text-slate-200 font-medium">ideal LED+</span>, and{' '}
-                <span className="text-slate-200 font-medium">Triones</span>. Lotus and Magic use
+                <span className="text-slate-900 dark:text-slate-200 font-medium">Lotus Lantern</span>,{' '}
+                <span className="text-slate-900 dark:text-slate-200 font-medium">Magic Lantern</span>,{' '}
+                <span className="text-slate-900 dark:text-slate-200 font-medium">ideal LED+</span>, and{' '}
+                <span className="text-slate-900 dark:text-slate-200 font-medium">Triones</span>. Lotus and Magic use
                 unencrypted 9-byte frames, while ideal LED+ encrypts payloads with AES-128-ECB. Exact
                 UUIDs and packet formats built into SvetoPult are listed below.
               </>
             ) : (
               <>
-                На вашем скриншоте видны три приложения управления светом:{' '}
-                <span className="text-slate-200 font-medium">Lotus Lantern</span>,{' '}
-                <span className="text-slate-200 font-medium">Magic Lantern</span> и{' '}
-                <span className="text-slate-200 font-medium">ideal LED+</span>. Первые два используют
+                Поддерживаются семейства контроллеров:{' '}
+                <span className="text-slate-900 dark:text-slate-200 font-medium">Lotus Lantern</span>,{' '}
+                <span className="text-slate-900 dark:text-slate-200 font-medium">Magic Lantern</span>,{' '}
+                <span className="text-slate-900 dark:text-slate-200 font-medium">ideal LED+</span> и{' '}
+                <span className="text-slate-900 dark:text-slate-200 font-medium">Triones</span>. Первые два используют
                 открытые 9-байтовые команды, а ideal LED+ шифрует пакеты через AES-128-ECB — ниже
                 указаны точные UUID и форматы, встроенные в СветоПульт.
               </>
@@ -135,12 +136,12 @@ export function ProtocolsView({
           </p>
         </div>
 
-        <div className="lg:col-span-4 rounded-2xl border border-white/[0.08] bg-[#12151D] p-5 space-y-4">
+        <div className="lg:col-span-4 rounded-3xl sh-card p-5 space-y-4">
           <div className="space-y-1.5">
-            <h2 className="text-sm font-semibold text-slate-200">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               {t('Файл настроек (.json)', 'Settings backup (.json)')}
             </h2>
-            <p className="text-xs leading-relaxed text-slate-400">
+            <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
               {t(
                 'Сохраните ленты, пресет «Волна радуги» (направление и коды), закладки, расписания, сцены и цвета в файл, чтобы загружать и применять их в любой момент.',
                 'Export your strips, Rainbow Wave preset (direction & codes), bookmarks, schedules, scenes, and colors to restore them anytime.',
@@ -151,7 +152,7 @@ export function ProtocolsView({
             <button
               type="button"
               onClick={onExportBackup}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium bg-white/[0.08] text-slate-100 hover:bg-white/[0.14] transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-900 text-white dark:bg-white/[0.1] dark:text-slate-100 hover:opacity-90 transition-opacity whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" />
               <span>{t('Скачать JSON', 'Export JSON')}</span>
@@ -159,7 +160,7 @@ export function ProtocolsView({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium border border-white/[0.12] text-slate-300 hover:text-white hover:border-white/[0.25] transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium sh-inset text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap"
             >
               <Upload className="w-3.5 h-3.5" />
               <span>{t('Загрузить', 'Import')}</span>
@@ -181,13 +182,13 @@ export function ProtocolsView({
 
       {/* Protocol comparison table */}
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold text-slate-100">
+        <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
           {t('Поддерживаемые контроллеры', 'Supported controllers')}
         </h2>
-        <div className="overflow-x-auto rounded-2xl border border-white/[0.08] bg-[#12151D]">
+        <div className="overflow-x-auto rounded-3xl sh-card">
           <table className="w-full text-left border-collapse min-w-[740px]">
             <thead>
-              <tr className="border-b border-white/[0.08] text-xs font-medium text-slate-400">
+              <tr className="border-b border-slate-900/[0.08] dark:border-white/[0.08] text-xs font-medium text-slate-500 dark:text-slate-400">
                 <th className="px-5 py-3.5">{t('Приложение / профиль', 'App / profile')}</th>
                 <th className="px-5 py-3.5">Write UUID</th>
                 <th className="px-5 py-3.5">{t('Формат пакета', 'Packet format')}</th>
@@ -195,33 +196,33 @@ export function ProtocolsView({
                 <th className="px-5 py-3.5">{t('Типичные имена BLE', 'Typical BLE names')}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/[0.06] text-sm">
+            <tbody className="divide-y divide-slate-900/[0.06] dark:divide-white/[0.06] text-sm">
               {ALL_PROTOCOL_IDS.map((id) => {
                 const spec = PROTOCOL_SPECS[id];
                 const loc = PROTOCOL_SUMMARY[id];
                 return (
-                  <tr key={id} className="hover:bg-white/[0.02] transition-colors">
+                  <tr key={id} className="hover:bg-slate-900/[0.02] dark:hover:bg-white/[0.02] transition-colors">
                     <td className="px-5 py-4 align-top">
-                      <div className="font-medium text-slate-100">{spec.name}</div>
+                      <div className="font-medium text-slate-900 dark:text-slate-100">{spec.name}</div>
                       <p className="mt-1 text-xs text-slate-500 max-w-xs leading-relaxed">
                         {lang === 'en' ? loc.en : loc.ru}
                       </p>
                     </td>
-                    <td className="px-5 py-4 align-top font-mono text-xs text-slate-300 tabular-nums whitespace-nowrap">
+                    <td className="px-5 py-4 align-top font-mono text-xs text-slate-700 dark:text-slate-300 tabular-nums whitespace-nowrap">
                       {spec.writeCharacteristicUuids[0].slice(0, 13)}…{spec.writeCharacteristicUuids[0].slice(-4)}
                     </td>
-                    <td className="px-5 py-4 align-top font-mono text-xs text-slate-300">
+                    <td className="px-5 py-4 align-top font-mono text-xs text-slate-700 dark:text-slate-300">
                       {lang === 'en' ? loc.frameEn : loc.frameRu}
                     </td>
                     <td className="px-5 py-4 align-top text-xs whitespace-nowrap">
                       <span
-                        className={`inline-flex items-center gap-1.5 ${spec.encrypted ? 'text-amber-300' : 'text-emerald-300'}`}
+                        className={`inline-flex items-center gap-1.5 ${spec.encrypted ? 'text-amber-600 dark:text-amber-300' : 'text-emerald-600 dark:text-emerald-300'}`}
                       >
                         {spec.encrypted ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
                         {lang === 'en' ? loc.encEn : loc.encRu}
                       </span>
                     </td>
-                    <td className="px-5 py-4 align-top text-xs text-slate-400">
+                    <td className="px-5 py-4 align-top text-xs text-slate-500 dark:text-slate-400">
                       {spec.typicalNames.join(', ')}
                     </td>
                   </tr>
@@ -236,13 +237,13 @@ export function ProtocolsView({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         <form
           onSubmit={handleSend}
-          className="lg:col-span-5 rounded-2xl border border-white/[0.08] bg-[#12151D] p-5 space-y-4"
+          className="lg:col-span-5 rounded-3xl sh-card p-5 space-y-4"
         >
           <div>
-            <h2 className="text-base font-semibold text-slate-100">
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
               {t('Тестовая HEX-команда', 'Raw HEX command')}
             </h2>
-            <p className="mt-1 text-xs text-slate-400 leading-relaxed">
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
               {t(
                 'Если контроллер использует нестандартную прошивку, отправьте байты напрямую и проверьте реакцию ленты.',
                 'If your controller uses non-standard firmware, send raw bytes directly and observe the strip.',
@@ -251,11 +252,11 @@ export function ProtocolsView({
           </div>
 
           <label className="block space-y-1.5">
-            <span className="text-xs font-medium text-slate-400">{t('Целевая лента', 'Target strip')}</span>
+            <span className="text-xs font-medium text-slate-600 dark:text-slate-400">{t('Целевая лента', 'Target strip')}</span>
             <select
               value={resolvedTargetId}
               onChange={(e) => setTargetStripId(e.target.value)}
-              className="w-full rounded-lg border border-white/[0.1] bg-[#0B0D12] px-3 py-2 text-sm text-slate-100 focus:border-white/30 focus:outline-none"
+              className="w-full rounded-xl sh-inset px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-slate-900/30 dark:focus:border-white/30 focus:outline-none"
             >
               {strips.length === 0 ? (
                 <option value="">{t('Нет лент', 'No strips')}</option>
@@ -270,12 +271,12 @@ export function ProtocolsView({
           </label>
 
           <label className="block space-y-1.5">
-            <span className="text-xs font-medium text-slate-400">{t('Байты команды (HEX)', 'Command bytes (HEX)')}</span>
+            <span className="text-xs font-medium text-slate-600 dark:text-slate-400">{t('Байты команды (HEX)', 'Command bytes (HEX)')}</span>
             <input
               type="text"
               value={rawHex}
               onChange={(e) => setRawHex(e.target.value)}
-              className="w-full rounded-lg border border-white/[0.1] bg-[#0B0D12] px-3 py-2 font-mono text-xs text-slate-100 focus:border-white/30 focus:outline-none"
+              className="w-full rounded-xl sh-inset px-3 py-2 font-mono text-xs text-slate-900 dark:text-slate-100 focus:border-slate-900/30 dark:focus:border-white/30 focus:outline-none"
             />
           </label>
 
@@ -283,45 +284,45 @@ export function ProtocolsView({
             <button
               type="button"
               onClick={() => setRawHex('7E 00 04 F0 00 01 FF 00 EF')}
-              className="px-2.5 py-1 rounded-md bg-white/[0.06] text-slate-300 hover:bg-white/[0.1] transition-colors font-mono"
+              className="px-2.5 py-1.5 rounded-lg sh-inset text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors font-mono"
             >
               Lotus ON
             </button>
             <button
               type="button"
               onClick={() => setRawHex('7E 07 05 03 00 B8 FF 10 EF')}
-              className="px-2.5 py-1 rounded-md bg-white/[0.06] text-slate-300 hover:bg-white/[0.1] transition-colors font-mono"
+              className="px-2.5 py-1.5 rounded-lg sh-inset text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors font-mono"
             >
               {t('Magic Голубой', 'Magic Cyan')}
             </button>
             <button
               type="button"
               onClick={() => setRawHex('56 FF 55 00 00 F0 AA')}
-              className="px-2.5 py-1 rounded-md bg-white/[0.06] text-slate-300 hover:bg-white/[0.1] transition-colors font-mono"
+              className="px-2.5 py-1.5 rounded-lg sh-inset text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors font-mono"
             >
               {t('Triones Янтарь', 'Triones Amber')}
             </button>
           </div>
 
-          {hexError && <p className="text-xs text-rose-400">{hexError}</p>}
+          {hexError && <p className="text-xs text-rose-600 dark:text-rose-400">{hexError}</p>}
 
           <button
             type="submit"
             disabled={!resolvedTargetId}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold bg-slate-100 text-[#0B0D12] hover:bg-white disabled:opacity-40 transition-colors"
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-[#080A0F] dark:hover:bg-white disabled:opacity-40 transition-colors"
           >
             <Send className="w-4 h-4" />
             <span>{t('Отправить байты', 'Send bytes')}</span>
           </button>
         </form>
 
-        <div className="lg:col-span-7 rounded-2xl border border-white/[0.08] bg-[#12151D] p-5 space-y-4">
+        <div className="lg:col-span-7 rounded-3xl sh-card p-5 space-y-4">
           <div className="flex items-center justify-between gap-4">
             <div>
-              <h2 className="text-base font-semibold text-slate-100">
+              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
                 {t('Журнал исходящих пакетов', 'Outgoing packet log')}
               </h2>
-              <p className="mt-0.5 text-xs text-slate-400">
+              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                 {t(
                   'Показывает реальные байты (для ideal LED+ — вместе с AES-128 шифротекстом).',
                   'Shows actual bytes sent (including AES-128 ciphertext for ideal LED+).',
@@ -332,7 +333,7 @@ export function ProtocolsView({
               type="button"
               onClick={onClearLogs}
               disabled={logs.length === 0}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-100 hover:bg-white/[0.06] disabled:opacity-40 transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06] disabled:opacity-40 transition-colors whitespace-nowrap"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>{t('Очистить', 'Clear')}</span>
@@ -340,46 +341,46 @@ export function ProtocolsView({
           </div>
 
           {logs.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-white/[0.1] py-10 px-4 text-center text-sm text-slate-500">
+            <div className="rounded-2xl border border-dashed border-slate-900/[0.12] dark:border-white/[0.1] py-10 px-4 text-center text-sm text-slate-500">
               {t(
                 'Измените цвет, яркость или режим на пульте — здесь появятся сформированные HEX-команды для каждой ленты.',
                 'Adjust color, brightness, or mode on the control panel to see generated HEX frames here.',
               )}
             </div>
           ) : (
-            <div className="max-h-[420px] overflow-y-auto divide-y divide-white/[0.06]">
+            <div className="max-h-[420px] overflow-y-auto divide-y divide-slate-900/[0.06] dark:divide-white/[0.06]">
               {logs.map((entry) => (
                 <div key={entry.id} className="py-3 space-y-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="flex items-center gap-2 text-slate-300">
+                    <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
                       <span className="font-mono tabular-nums text-slate-500">{entry.timestamp}</span>
-                      <span aria-hidden="true" className="text-slate-700">·</span>
-                      <span className="font-medium text-slate-200">
+                      <span aria-hidden="true" className="opacity-40">·</span>
+                      <span className="font-medium text-slate-900 dark:text-slate-200">
                         {localizeDefaultText(entry.stripName, lang)}
                       </span>
-                      <span aria-hidden="true" className="text-slate-700">·</span>
-                      <span className="text-slate-400">{entry.commandLabel}</span>
+                      <span aria-hidden="true" className="opacity-40">·</span>
+                      <span className="text-slate-500 dark:text-slate-400">{entry.commandLabel}</span>
                     </div>
                     <span
                       className={`text-xs ${
                         entry.delivery === 'sent'
-                          ? 'text-emerald-400'
+                          ? 'text-emerald-600 dark:text-emerald-400'
                           : entry.delivery === 'error'
-                            ? 'text-rose-400'
+                            ? 'text-rose-600 dark:text-rose-400'
                             : 'text-slate-500'
                       }`}
                     >
                       {entry.delivery === 'sent'
-                        ? t('Отправлено BLE', 'Sent via BLE')
+                        ? t('Отправлено', 'Sent')
                         : entry.delivery === 'error'
                           ? t('Ошибка', 'Error')
                           : t('Симуляция', 'Simulated')}
                     </span>
                   </div>
 
-                  <div className="font-mono text-xs text-slate-200 break-all bg-[#0B0D12] rounded-lg px-3 py-2 border border-white/[0.05]">
+                  <div className="font-mono text-xs text-slate-800 dark:text-slate-200 break-all sh-inset rounded-xl px-3 py-2">
                     {entry.encrypted && (
-                      <span className="text-amber-400 mr-2">AES-128:</span>
+                      <span className="text-amber-600 dark:text-amber-400 mr-2">AES-128:</span>
                     )}
                     {entry.hex}
                     {entry.plaintextHex && (
@@ -388,7 +389,7 @@ export function ProtocolsView({
                       </div>
                     )}
                     {entry.errorMessage && (
-                      <div className="mt-1 text-[11px] text-rose-400">
+                      <div className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">
                         {entry.errorMessage}
                       </div>
                     )}
@@ -401,14 +402,14 @@ export function ProtocolsView({
       </div>
 
       {/* App version & offline cache controls */}
-      <div className="rounded-2xl border border-white/[0.08] bg-[#12151D] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="rounded-3xl sh-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
-          <div className="text-sm font-semibold text-slate-200">
+          <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
             {t('Версия приложения и кэш', 'App version & cache')}
           </div>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             {t('Сборка:', 'Build:')}{' '}
-            <span className="font-mono text-slate-200">{appVersion}</span>
+            <span className="font-mono text-slate-900 dark:text-slate-200">{appVersion}</span>
             {' · '}
             {t(
               'Сброс кэша не удаляет ленты, сцены и расписания.',
@@ -416,7 +417,7 @@ export function ProtocolsView({
             )}
           </p>
           {updateStatus && (
-            <p className="text-xs text-sky-300 pt-1">{updateStatus}</p>
+            <p className="text-xs text-sky-700 dark:text-sky-300 pt-1">{updateStatus}</p>
           )}
         </div>
 
@@ -425,7 +426,7 @@ export function ProtocolsView({
             type="button"
             disabled={checkingUpdate}
             onClick={() => void handleCheckUpdate()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium border border-white/[0.12] text-slate-200 hover:bg-white/[0.06] disabled:opacity-50 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium sh-inset text-slate-800 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white disabled:opacity-50 transition-colors"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
             <span>{t('Проверить обновление', 'Check update')}</span>
@@ -434,7 +435,7 @@ export function ProtocolsView({
             type="button"
             disabled={checkingUpdate}
             onClick={() => void handleResetCacheAndReload()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/[0.08] text-slate-100 hover:bg-white/[0.14] disabled:opacity-50 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-900 text-white dark:bg-white/[0.1] dark:text-slate-100 hover:opacity-90 disabled:opacity-50 transition-opacity"
           >
             <span>{t('Сбросить кэш и обновить', 'Reset cache & reload')}</span>
           </button>

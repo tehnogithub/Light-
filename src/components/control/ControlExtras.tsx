@@ -40,9 +40,9 @@ export function QuickSleepTimerStrip({
   const { t } = useLanguage();
 
   return (
-    <div className="rounded-2xl border border-white/[0.08] bg-[#12151D] px-5 py-4 flex flex-wrap items-center justify-between gap-3">
-      <div className="inline-flex items-center gap-2 text-sm font-semibold text-slate-200">
-        <Moon className="w-4 h-4 text-slate-400" />
+    <div className="rounded-2xl sh-card px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="inline-flex items-center gap-2 text-sm font-semibold text-slate-800 dark:text-slate-100">
+        <Moon className="w-4 h-4 text-slate-500 dark:text-slate-400" />
         <span>
           {sleepTimer?.active
             ? t(`Выкл через ${formatTimerShort(remainingSeconds)}`, `Off in ${formatTimerShort(remainingSeconds)}`)
@@ -53,7 +53,7 @@ export function QuickSleepTimerStrip({
         <button
           type="button"
           onClick={onCancelSleepTimer}
-          className="text-xs font-medium text-rose-300 hover:text-rose-200 transition-colors"
+          className="text-xs font-medium text-rose-600 dark:text-rose-300 hover:underline transition-colors"
         >
           {t('Отменить', 'Cancel')}
         </button>
@@ -65,7 +65,7 @@ export function QuickSleepTimerStrip({
               type="button"
               disabled={selectedStripIds.length === 0}
               onClick={() => onStartSleepTimer(min, true, selectedStripIds)}
-              className="px-2.5 py-1 rounded-lg text-xs font-medium bg-[#0B0D12] border border-white/[0.08] text-slate-300 hover:border-white/[0.22] hover:text-white disabled:opacity-40 transition-colors tabular-nums"
+              className="px-2.5 py-1.5 rounded-xl text-xs font-medium sh-inset text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white disabled:opacity-40 transition-colors tabular-nums"
             >
               {min === 60 ? t('1 ч', '1h') : t(`${min} мин`, `${min}m`)}
             </button>
@@ -73,7 +73,7 @@ export function QuickSleepTimerStrip({
           <button
             type="button"
             onClick={onNavigateSchedules}
-            className="ml-1 text-xs text-slate-400 hover:text-slate-100 transition-colors whitespace-nowrap"
+            className="ml-1 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition-colors whitespace-nowrap"
           >
             {t('Ещё', 'More')}
           </button>
@@ -92,15 +92,15 @@ export function ControlPacketPreview({ items, onNavigate }: ControlPacketPreview
   const { t } = useLanguage();
 
   return (
-    <div className="rounded-2xl border border-white/[0.08] bg-[#12151D] p-5 flex-1 flex flex-col justify-between gap-3">
+    <div className="rounded-2xl sh-card p-5 flex-1 flex flex-col justify-between gap-3">
       <div className="flex items-center justify-between gap-3">
-        <h3 className="text-sm font-semibold text-slate-200">
+        <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">
           {t('Команда контроллеру', 'Controller packet')}
         </h3>
         <button
           type="button"
           onClick={() => onNavigate('protocols')}
-          className="text-xs text-slate-400 hover:text-slate-100 transition-colors whitespace-nowrap"
+          className="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition-colors whitespace-nowrap"
         >
           {t('Все байты →', 'All bytes →')}
         </button>
@@ -109,12 +109,12 @@ export function ControlPacketPreview({ items, onNavigate }: ControlPacketPreview
         {items.map((item) => (
           <div
             key={item.key}
-            className="rounded-xl bg-[#0B0D12] border border-white/[0.06] px-3.5 py-2.5 space-y-1"
+            className="rounded-xl sh-inset px-3.5 py-2.5 space-y-1"
           >
             <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-slate-300">{item.label}</span>
+              <span className="font-medium text-slate-700 dark:text-slate-200">{item.label}</span>
               <span className="text-slate-500 inline-flex items-center gap-1">
-                {item.encrypted && <Lock className="w-3 h-3 text-amber-400" />}
+                {item.encrypted && <Lock className="w-3 h-3 text-amber-500" />}
                 {item.isWifi
                   ? (item.endpointLabel ?? 'HTTP JSON')
                   : item.encrypted
@@ -122,7 +122,7 @@ export function ControlPacketPreview({ items, onNavigate }: ControlPacketPreview
                     : item.spec.writeCharacteristicUuids[0].slice(4, 8).toUpperCase()}
               </span>
             </div>
-            <div className="font-mono text-[11px] text-slate-400 break-all tabular-nums">
+            <div className="font-mono text-[11px] text-slate-600 dark:text-slate-400 break-all tabular-nums">
               {item.hex}
             </div>
           </div>

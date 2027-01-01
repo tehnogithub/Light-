@@ -241,6 +241,22 @@ export function useStripTransport(langRef: MutableRefObject<'ru' | 'en'>) {
     }
   }, []);
 
+  const clearStripDispatchSlots = useCallback((stripId: string) => {
+    const prefix = `${stripId}:`;
+    for (const [key, slot] of Array.from(throttleSlotsRef.current.entries())) {
+      if (key.startsWith(prefix)) {
+        if (slot.timer !== null) window.clearTimeout(slot.timer);
+        if (slot.finalLogTimer !== null) window.clearTimeout(slot.finalLogTimer);
+        throttleSlotsRef.current.delete(key);
+      }
+    }
+    const reconnectTimer = restoreConnectTimersRef.current.get(stripId);
+    if (reconnectTimer !== undefined) {
+      window.clearTimeout(reconnectTimer);
+      restoreConnectTimersRef.current.delete(stripId);
+    }
+  }, []);
+
   useEffect(() => {
     return () => {
       cancelPendingDispatches();
@@ -335,6 +351,7 @@ export function useStripTransport(langRef: MutableRefObject<'ru' | 'en'>) {
     dispatchToStrips,
     scheduleDispatch,
     cancelPendingDispatches,
+    clearStripDispatchSlots,
     scheduleRestoreState,
     restoreStripAfterConnect,
     fadeTimerRef,

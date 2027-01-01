@@ -260,22 +260,22 @@ export function MusicSyncCard({
   };
 
   return (
-    <div className="rounded-2xl border border-white/[0.08] bg-[#13161E] p-4 sm:p-5 space-y-4">
+    <div className="sh-card rounded-3xl p-4 sm:p-5 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <Radio className={`w-4 h-4 ${active ? 'text-emerald-400' : 'text-slate-400'}`} />
-            <h3 className="text-base font-semibold text-slate-100">
+            <Radio className={`w-4 h-4 ${active ? 'text-emerald-500 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'}`} />
+            <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
               {t('Светомузыка (микрофон)', 'Music sync (microphone)')}
             </h3>
             {active && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-400/30 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 dark:border-emerald-400/30 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400 animate-pulse" />
                 {t('В эфире', 'Live')}
               </span>
             )}
           </div>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-slate-600 dark:text-slate-400">
             {t(
               'Звук обрабатывается локально в браузере и никуда не отправляется. Для экономии канала частота ограничена ~8–9 Гц.',
               'Audio is analyzed locally in your browser and never uploaded. Output is throttled to ~8–9 Hz for stable BLE/Wi-Fi control.',
@@ -288,8 +288,8 @@ export function MusicSyncCard({
           onClick={() => (active ? stop() : void start())}
           className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-colors whitespace-nowrap ${
             active
-              ? 'bg-rose-500/20 text-rose-100 border border-rose-400/35 hover:bg-rose-500/30'
-              : 'bg-slate-100 text-[#0B0D12] hover:bg-white'
+              ? 'bg-rose-500/15 text-rose-700 border border-rose-500/30 hover:bg-rose-500/25 dark:bg-rose-500/20 dark:text-rose-100 dark:border-rose-400/35 dark:hover:bg-rose-500/30'
+              : 'bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-[#0B0D12] dark:hover:bg-white'
           }`}
         >
           {active ? (
@@ -307,28 +307,28 @@ export function MusicSyncCard({
       </div>
 
       {error && (
-        <div className="flex items-start gap-2 rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-2.5 text-xs text-rose-200">
+        <div className="flex items-start gap-2 rounded-xl border border-rose-500/30 dark:border-rose-400/30 bg-rose-500/10 px-3 py-2.5 text-xs text-rose-700 dark:text-rose-200">
           <MicOff className="w-4 h-4 shrink-0 mt-0.5" />
           <span>{error}</span>
         </div>
       )}
 
       {/* Live audio level meter */}
-      <div className="rounded-xl border border-white/[0.06] bg-[#0D1017] p-3 space-y-2">
+      <div className="sh-inset rounded-2xl p-3 space-y-2">
         <div className="flex items-center justify-between text-xs">
-          <div className="flex items-center gap-2 text-slate-400">
+          <div className="flex items-center gap-2 text-slate-600 dark:text-slate-400">
             <span
               ref={previewDotRef}
-              className="w-3 h-3 rounded-full border border-white/20 transition-opacity"
+              className="w-3 h-3 rounded-full border border-slate-900/15 dark:border-white/20 transition-opacity"
               style={{ backgroundColor: rgbToHex(baseColor) }}
             />
             <span>{t('Уровень сигнала', 'Signal level')}</span>
           </div>
-          <span ref={meterValRef} className="font-mono text-slate-200 tabular-nums">
+          <span ref={meterValRef} className="font-mono text-slate-900 dark:text-slate-200 tabular-nums">
             0%
           </span>
         </div>
-        <div className="h-2.5 w-full rounded-full bg-white/[0.06] overflow-hidden">
+        <div className="h-2.5 w-full rounded-full bg-slate-900/[0.08] dark:bg-white/[0.06] overflow-hidden">
           <div
             ref={meterBarRef}
             className="h-full rounded-full bg-gradient-to-r from-sky-400 via-emerald-400 to-amber-300 transition-[width] duration-75"
@@ -340,7 +340,7 @@ export function MusicSyncCard({
       {/* Mode selectors */}
       <div className="grid sm:grid-cols-2 gap-4">
         <div className="space-y-2">
-          <div className="text-xs font-medium text-slate-400">
+          <div className="text-xs font-medium text-slate-600 dark:text-slate-400">
             {t('Частотный диапазон', 'Frequency band')}
           </div>
           <div className="grid grid-cols-3 gap-1.5">
@@ -349,10 +349,10 @@ export function MusicSyncCard({
                 key={opt.id}
                 type="button"
                 onClick={() => setBand(opt.id)}
-                className={`px-2.5 py-2 rounded-lg text-xs font-medium border transition-colors ${
+                className={`px-2.5 py-2 rounded-xl text-xs font-medium border transition-colors ${
                   band === opt.id
-                    ? 'border-white/30 bg-white/[0.12] text-white'
-                    : 'border-white/[0.08] bg-white/[0.03] text-slate-400 hover:text-slate-200'
+                    ? 'border-slate-900 bg-slate-900 text-white dark:border-white/30 dark:bg-white/[0.12] dark:text-white'
+                    : 'border-slate-900/10 bg-slate-100/70 text-slate-600 hover:text-slate-900 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-slate-400 dark:hover:text-slate-200'
                 }`}
               >
                 {t(opt.ru, opt.en)}
@@ -362,7 +362,7 @@ export function MusicSyncCard({
         </div>
 
         <div className="space-y-2">
-          <div className="text-xs font-medium text-slate-400">
+          <div className="text-xs font-medium text-slate-600 dark:text-slate-400">
             {t('Режим цвета', 'Color mode')}
           </div>
           <div className="grid grid-cols-3 gap-1.5">
@@ -371,10 +371,10 @@ export function MusicSyncCard({
                 key={opt.id}
                 type="button"
                 onClick={() => setPaletteMode(opt.id)}
-                className={`px-2.5 py-2 rounded-lg text-xs font-medium border transition-colors ${
+                className={`px-2.5 py-2 rounded-xl text-xs font-medium border transition-colors ${
                   paletteMode === opt.id
-                    ? 'border-white/30 bg-white/[0.12] text-white'
-                    : 'border-white/[0.08] bg-white/[0.03] text-slate-400 hover:text-slate-200'
+                    ? 'border-slate-900 bg-slate-900 text-white dark:border-white/30 dark:bg-white/[0.12] dark:text-white'
+                    : 'border-slate-900/10 bg-slate-100/70 text-slate-600 hover:text-slate-900 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-slate-400 dark:hover:text-slate-200'
                 }`}
               >
                 {t(opt.ru, opt.en)}
@@ -388,8 +388,8 @@ export function MusicSyncCard({
       <div className="grid sm:grid-cols-3 gap-4 pt-1">
         <label className="space-y-1.5 block">
           <div className="flex justify-between text-xs">
-            <span className="text-slate-400">{t('Чувствительность', 'Sensitivity')}</span>
-            <span className="font-mono text-slate-200 tabular-nums">{sensitivity.toFixed(1)}×</span>
+            <span className="text-slate-600 dark:text-slate-400">{t('Чувствительность', 'Sensitivity')}</span>
+            <span className="font-mono text-slate-900 dark:text-slate-200 tabular-nums">{sensitivity.toFixed(1)}×</span>
           </div>
           <input
             type="range"
@@ -398,14 +398,14 @@ export function MusicSyncCard({
             step={0.1}
             value={sensitivity}
             onChange={(e) => setSensitivity(Number(e.target.value))}
-            className="w-full accent-slate-100"
+            className="studio-slider w-full"
           />
         </label>
 
         <label className="space-y-1.5 block">
           <div className="flex justify-between text-xs">
-            <span className="text-slate-400">{t('Мин. яркость', 'Min brightness')}</span>
-            <span className="font-mono text-slate-200 tabular-nums">{minBrightness}%</span>
+            <span className="text-slate-600 dark:text-slate-400">{t('Мин. яркость', 'Min brightness')}</span>
+            <span className="font-mono text-slate-900 dark:text-slate-200 tabular-nums">{minBrightness}%</span>
           </div>
           <input
             type="range"
@@ -414,14 +414,14 @@ export function MusicSyncCard({
             step={1}
             value={minBrightness}
             onChange={(e) => setMinBrightness(Number(e.target.value))}
-            className="w-full accent-slate-100"
+            className="studio-slider w-full"
           />
         </label>
 
         <label className="space-y-1.5 block">
           <div className="flex justify-between text-xs">
-            <span className="text-slate-400">{t('Макс. яркость', 'Max brightness')}</span>
-            <span className="font-mono text-slate-200 tabular-nums">{maxBrightness}%</span>
+            <span className="text-slate-600 dark:text-slate-400">{t('Макс. яркость', 'Max brightness')}</span>
+            <span className="font-mono text-slate-900 dark:text-slate-200 tabular-nums">{maxBrightness}%</span>
           </div>
           <input
             type="range"
@@ -430,7 +430,7 @@ export function MusicSyncCard({
             step={1}
             value={maxBrightness}
             onChange={(e) => setMaxBrightness(Number(e.target.value))}
-            className="w-full accent-slate-100"
+            className="studio-slider w-full"
           />
         </label>
       </div>

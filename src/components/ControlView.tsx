@@ -212,20 +212,20 @@ export function ControlView({
           <button
             type="button"
             onClick={() => onNavigate('devices')}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium text-slate-300 bg-[#12151D] border border-white/[0.08] hover:bg-[#191E2A] hover:text-white transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-xl text-sm font-medium text-slate-700 dark:text-slate-300 sh-card hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>{t('Устройства', 'Devices')}</span>
           </button>
           <div className="min-w-0">
-            <h1 className="text-xl font-semibold tracking-tight text-slate-100 truncate">
+            <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 truncate">
               {selectedStrips.length === 1
                 ? localizeDefaultText(selectedStrips[0].name, lang)
                 : selectedStrips.length > 1
                   ? t(`Группа (${selectedStrips.length})`, `Group (${selectedStrips.length})`)
                   : t('Лента не выбрана', 'No strip selected')}
             </h1>
-            <p className="text-xs text-slate-400 truncate">{selectedSubtitle}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{selectedSubtitle}</p>
           </div>
         </div>
 
@@ -243,10 +243,10 @@ export function ControlView({
                 ? t('Развернуть полный пульт', 'Show full remote')
                 : t('Компактный пульт', 'Compact remote')
             }
-            className={`inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${
               compactMode
-                ? 'border-sky-400/40 bg-sky-500/15 text-sky-100'
-                : 'border-white/[0.1] bg-[#12151D] text-slate-300 hover:text-white hover:bg-[#191E2A]'
+                ? 'border-sky-500/40 bg-sky-500/15 text-sky-800 dark:text-sky-100'
+                : 'sh-card text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             {compactMode ? <Maximize2 className="w-3.5 h-3.5" /> : <Minimize2 className="w-3.5 h-3.5" />}
@@ -260,7 +260,7 @@ export function ControlView({
               type="button"
               onClick={onCopyToAllStrips}
               title={t('Скопировать цвет, яркость и режим на все ленты', 'Copy color, brightness, and mode to all strips')}
-              className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl border border-white/[0.1] bg-[#12151D] text-xs font-medium text-slate-300 hover:text-white hover:bg-[#191E2A] transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-xl sh-card text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap"
             >
               <Copy className="w-3.5 h-3.5" />
               <span>{t('На все', 'Sync all')}</span>
@@ -272,7 +272,7 @@ export function ControlView({
               type="button"
               onClick={() => onOpenSettings(selectedStrips[0].id)}
               aria-label={t('Настройки ленты', 'Strip settings')}
-              className="p-2.5 rounded-xl border border-white/[0.1] bg-[#12151D] text-slate-300 hover:text-white hover:bg-[#191E2A] transition-colors"
+              className="min-h-[40px] min-w-[40px] p-2.5 rounded-xl sh-card text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors flex items-center justify-center"
             >
               <Settings2 className="w-4 h-4" />
             </button>
@@ -282,11 +282,16 @@ export function ControlView({
             type="button"
             disabled={disabled}
             onClick={() => onMasterPower(!anySelectedOn)}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors whitespace-nowrap disabled:opacity-40 ${
+            className={`inline-flex items-center gap-2 min-h-[40px] px-4 py-2 rounded-xl text-sm font-semibold transition-all whitespace-nowrap disabled:opacity-40 ${
               anySelectedOn
-                ? 'bg-white/[0.12] text-slate-100 hover:bg-white/[0.18]'
-                : 'bg-[#12151D] border border-white/[0.14] text-slate-300 hover:text-white'
+                ? 'bg-slate-900 text-white dark:bg-white/[0.14] dark:text-slate-100 hover:opacity-95'
+                : 'sh-card text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
+            style={
+              anySelectedOn
+                ? { boxShadow: `0 0 20px ${rgbCss(activeColor, 0.3)}` }
+                : undefined
+            }
           >
             <Power
               className="w-4 h-4"
@@ -298,8 +303,8 @@ export function ControlView({
       </div>
 
       {primaryOffline && (
-        <div className="rounded-2xl border border-amber-400/25 bg-amber-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <p className="text-sm text-amber-100">
+        <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <p className="text-sm text-amber-900 dark:text-amber-100">
             {offlineSelectedReal.length === 1
               ? primaryOffline.connectionType === 'wifi'
                 ? t(
@@ -319,7 +324,7 @@ export function ControlView({
             type="button"
             disabled={reconnectingId === primaryOffline.id}
             onClick={() => void onReconnectStrip(primaryOffline)}
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-amber-400 text-[#0B0D12] hover:bg-amber-300 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
           >
             <Link2 className="w-3.5 h-3.5" />
             <span>
@@ -339,10 +344,10 @@ export function ControlView({
             <button
               type="button"
               onClick={onToggleSelectAll}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
+              className={`px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap ${
                 allSelected
-                  ? 'bg-slate-100 border-slate-100 text-[#0B0D12]'
-                  : 'bg-[#12151D] border-white/[0.1] text-slate-300 hover:border-white/[0.25]'
+                  ? 'bg-slate-900 border-slate-900 text-white dark:bg-slate-100 dark:border-slate-100 dark:text-[#080A0F]'
+                  : 'sh-card text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               {t(`Все (${strips.length})`, `All (${strips.length})`)}
@@ -352,16 +357,16 @@ export function ControlView({
                 key={strip.id}
                 type="button"
                 onClick={() => onToggleSelectStrip(strip.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap ${
                   strip.selected
-                    ? 'bg-[#1C2332] border-white/[0.25] text-slate-100'
-                    : 'bg-[#12151D] border-white/[0.08] text-slate-400 hover:text-slate-200'
+                    ? 'bg-slate-900/[0.08] border-slate-900/20 text-slate-900 dark:bg-[#1C2332] dark:border-white/[0.25] dark:text-slate-100'
+                    : 'sh-card text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                 }`}
               >
                 {strip.selected && <Check className="w-3 h-3" />}
                 <span>{localizeDefaultText(strip.name, lang)}</span>
                 {strip.connectionType === 'wifi' && (
-                  <span className="font-mono text-[10px] text-sky-300/80">Wi-Fi</span>
+                  <span className="font-mono text-[10px] text-sky-600 dark:text-sky-300/90">Wi-Fi</span>
                 )}
               </button>
             ))}
@@ -378,7 +383,7 @@ export function ControlView({
       )}
 
       {!compactMode && (
-        <div className="rounded-2xl border border-white/[0.08] bg-[#12151D] p-5">
+        <div className="rounded-3xl sh-card p-5">
           <StripVisualizer strips={selectedStrips} />
         </div>
       )}
@@ -399,14 +404,14 @@ export function ControlView({
         />
 
         <div className="lg:col-span-6 flex flex-col gap-6">
-          <div className="rounded-2xl border border-white/[0.08] bg-[#12151D] p-5 sm:p-6 space-y-6">
+          <div className="rounded-3xl sh-card p-5 sm:p-6 space-y-6">
             <div className="space-y-3">
               <div className="flex items-center justify-between text-sm">
-                <label htmlFor="brightness-range" className="inline-flex items-center gap-2 font-semibold text-slate-200">
-                  <Sun className="w-4 h-4 text-slate-400" />
-                  <span>{t('Яркость', 'Brightness')}</span>
+                <label htmlFor="brightness-range" className="inline-flex items-center gap-2 font-semibold text-slate-900 dark:text-slate-100">
+                  <Sun className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+                  <span>{t('Интенсивность (яркость)', 'Color intensity')}</span>
                 </label>
-                <span className="font-mono text-sm tabular-nums text-slate-100">
+                <span className="font-mono text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
                   {activeBrightness}%
                 </span>
               </div>
@@ -420,7 +425,7 @@ export function ControlView({
                 onChange={(e) => onBrightnessChange(Number(e.target.value))}
                 className="studio-slider w-full disabled:opacity-40"
                 style={{
-                  background: `linear-gradient(90deg, #1E2430 0%, ${rgbCss(activeColor)} ${activeBrightness}%, #1E2430 ${activeBrightness}%)`,
+                  background: `linear-gradient(90deg, ${rgbCss(activeColor, 0.35)} 0%, ${rgbCss(activeColor)} ${activeBrightness}%, var(--slider-track) ${activeBrightness}%)`,
                 }}
               />
               <div className="grid grid-cols-4 gap-2">
@@ -432,10 +437,10 @@ export function ControlView({
                       type="button"
                       disabled={disabled}
                       onClick={() => onBrightnessChange(val)}
-                      className={`py-1.5 rounded-lg text-xs font-mono tabular-nums border transition-colors disabled:opacity-40 ${
+                      className={`py-2 rounded-xl text-xs font-mono tabular-nums border transition-colors disabled:opacity-40 ${
                         isActive
-                          ? 'bg-slate-100 border-slate-100 text-[#0B0D12] font-semibold'
-                          : 'bg-[#0B0D12] border-white/[0.08] text-slate-400 hover:text-slate-100 hover:border-white/[0.2]'
+                          ? 'bg-slate-900 border-slate-900 text-white dark:bg-slate-100 dark:border-slate-100 dark:text-[#080A0F] font-semibold'
+                          : 'sh-inset text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
                       {val}%
@@ -445,10 +450,10 @@ export function ControlView({
               </div>
             </div>
 
-            <div className="space-y-3 pt-4 border-t border-white/[0.06]">
+            <div className="space-y-3 pt-4 border-t border-slate-900/[0.06] dark:border-white/[0.06]">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="text-slate-400">{t('Плавность смены цвета', 'Color fade duration')}</span>
-                <div className="inline-flex rounded-lg border border-white/[0.1] bg-[#0B0D12] p-0.5 font-mono text-[11px]">
+                <span className="text-slate-500 dark:text-slate-400">{t('Плавность смены цвета', 'Color fade duration')}</span>
+                <div className="inline-flex rounded-xl sh-inset p-0.5 font-mono text-[11px]">
                   {([
                     [0, t('Сразу', 'Off')],
                     [600, '0.6s'],
@@ -459,10 +464,10 @@ export function ControlView({
                       key={ms}
                       type="button"
                       onClick={() => onSmoothTransitionChange(ms)}
-                      className={`px-2 py-1 rounded-md transition-colors ${
+                      className={`px-2.5 py-1 rounded-lg transition-colors ${
                         smoothTransitionMs === ms
-                          ? 'bg-slate-100 text-[#0B0D12] font-semibold'
-                          : 'text-slate-400 hover:text-slate-100'
+                          ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-[#080A0F] font-semibold'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                       }`}
                     >
                       {label}
@@ -472,9 +477,9 @@ export function ControlView({
               </div>
             </div>
 
-            <div className="space-y-3 pt-4 border-t border-white/[0.06]">
-              <div className="inline-flex items-center gap-2 text-sm font-semibold text-slate-200">
-                <Sparkles className="w-4 h-4 text-slate-400" />
+            <div className="space-y-3 pt-4 border-t border-slate-900/[0.06] dark:border-white/[0.06]">
+              <div className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                <Sparkles className="w-4 h-4 text-slate-500 dark:text-slate-400" />
                 <span>{t('Режимы свечения', 'Effects')}</span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
@@ -487,10 +492,10 @@ export function ControlView({
                       type="button"
                       disabled={disabled}
                       onClick={() => onEffectChange(eff.id)}
-                      className={`px-3 py-2.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap disabled:opacity-40 ${
+                      className={`min-h-[42px] px-3 py-2.5 rounded-xl text-xs font-medium border transition-all whitespace-nowrap disabled:opacity-40 ${
                         isActive
-                          ? 'bg-slate-100 border-slate-100 text-[#0B0D12]'
-                          : 'bg-[#0B0D12] border-white/[0.08] text-slate-300 hover:border-white/[0.2] hover:text-white'
+                          ? 'bg-slate-900 border-slate-900 text-white dark:bg-slate-100 dark:border-slate-100 dark:text-[#080A0F] font-semibold'
+                          : 'sh-inset text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
                       {label}
@@ -500,13 +505,13 @@ export function ControlView({
               </div>
             </div>
 
-            <div className="space-y-3 pt-4 border-t border-white/[0.06]">
+            <div className="space-y-3 pt-4 border-t border-slate-900/[0.06] dark:border-white/[0.06]">
               <div className="flex items-center justify-between text-sm">
-                <label htmlFor="speed-range" className="inline-flex items-center gap-2 font-semibold text-slate-200">
-                  <Gauge className="w-4 h-4 text-slate-400" />
+                <label htmlFor="speed-range" className="inline-flex items-center gap-2 font-semibold text-slate-900 dark:text-slate-100">
+                  <Gauge className="w-4 h-4 text-slate-500 dark:text-slate-400" />
                   <span>{t('Скорость эффекта', 'Effect speed')}</span>
                 </label>
-                <span className="font-mono text-sm tabular-nums text-slate-300">
+                <span className="font-mono text-sm tabular-nums text-slate-700 dark:text-slate-300">
                   {activeSpeed}%
                 </span>
               </div>
@@ -520,11 +525,11 @@ export function ControlView({
                 onChange={(e) => onSpeedChange(Number(e.target.value))}
                 className="studio-slider w-full disabled:opacity-35"
                 style={{
-                  background: `linear-gradient(90deg, #1E2430 0%, #94A3B8 ${activeSpeed}%, #1E2430 ${activeSpeed}%)`,
+                  background: `linear-gradient(90deg, #94A3B8 ${activeSpeed}%, var(--slider-track) ${activeSpeed}%)`,
                 }}
               />
               {activeEffect === 'spectrum-flow' && (
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   {t(
                     'Плавный перелив всех цветов спектра с сохранением вашей яркости (работает, пока открыта вкладка или приложение).',
                     'Smooth full-spectrum transition preserving your exact brightness (runs while the app is open).',
@@ -562,7 +567,7 @@ export function ControlView({
               )}
 
               {activeEffect === 'rainbow-wave' && !supportsProtocolCodes && !disabled && (
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   {t(
                     'Для выбранного контроллера отправляется встроенный режим «Радуга» (выбор направления и кодов поддерживается только на Lotus / Magic / Ideal T2).',
                     'Sends the built-in Rainbow effect for this controller (direction & code tuning are only supported on Lotus / Magic / Ideal T2).',
@@ -587,13 +592,13 @@ export function ControlView({
         </div>
       </div>
 
-      <div className="hidden lg:flex items-center justify-center gap-5 pt-1 text-[11px] text-slate-600">
+      <div className="hidden lg:flex items-center justify-center gap-5 pt-1 text-[11px] text-slate-500">
         <span>
-          <kbd className="font-mono px-1.5 py-0.5 rounded bg-white/[0.05] border border-white/[0.08] text-slate-400">Space</kbd>{' '}
+          <kbd className="font-mono px-1.5 py-0.5 rounded sh-inset text-slate-700 dark:text-slate-300">Space</kbd>{' '}
           {t('питание', 'power')}
         </span>
         <span>
-          <kbd className="font-mono px-1.5 py-0.5 rounded bg-white/[0.05] border border-white/[0.08] text-slate-400">↑ ↓</kbd>{' '}
+          <kbd className="font-mono px-1.5 py-0.5 rounded sh-inset text-slate-700 dark:text-slate-300">↑ ↓</kbd>{' '}
           {t('яркость ±5%', 'brightness ±5%')}
         </span>
       </div>

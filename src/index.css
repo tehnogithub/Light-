@@ -6,16 +6,53 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
+:root {
+  color-scheme: light;
+  --bg-canvas: #f3f5f9;
+  --bg-surface: #ffffff;
+  --bg-surface-elevated: #f8fafc;
+  --bg-surface-inset: #eef2f7;
+  --border-hairline: rgba(15, 23, 42, 0.08);
+  --border-strong: rgba(15, 23, 42, 0.16);
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --slider-track: #e2e8f0;
+  --slider-thumb-bg: #ffffff;
+  --slider-thumb-border: #0f172a;
+  --surface-shadow: 0 2px 10px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --accent-warm: #d97706;
+}
+
+html.dark {
+  color-scheme: dark;
+  --bg-canvas: #080a0f;
+  --bg-surface: #12151d;
+  --bg-surface-elevated: #181c27;
+  --bg-surface-inset: #0c0f16;
+  --border-hairline: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.18);
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+  --slider-track: #1f2431;
+  --slider-thumb-bg: #f8fafc;
+  --slider-thumb-border: #080a0f;
+  --surface-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  --accent-warm: #f5b762;
+}
+
 @layer base {
   html {
-    color-scheme: dark;
     font-family: var(--font-sans);
-    background-color: #0B0D12;
-    color: #F1F5F9;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
   }
 
   body {
     overflow-x: hidden;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
   }
 
   button:not(:disabled),
@@ -26,53 +63,84 @@
   }
 }
 
-/* Custom sleek range slider for dark lighting console */
+/* Reusable semantic smart-home surfaces */
+.sh-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--surface-shadow);
+}
+
+.sh-inset {
+  background-color: var(--bg-surface-inset);
+  border: 1px solid var(--border-hairline);
+}
+
+/* Sleek modern smart-lighting range slider */
 input[type="range"].studio-slider {
   -webkit-appearance: none;
   appearance: none;
-  height: 6px;
+  height: 10px;
   border-radius: 9999px;
   outline: none;
+  background: var(--slider-track);
+}
+
+input[type="range"].studio-slider-sm {
+  height: 6px;
 }
 
 input[type="range"].studio-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   border-radius: 9999px;
-  background: #F8FAFC;
-  border: 2px solid #0B0D12;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+  background: var(--slider-thumb-bg);
+  border: 2.5px solid var(--slider-thumb-border);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.32);
   transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+input[type="range"].studio-slider-sm::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  border-width: 2px;
 }
 
 input[type="range"].studio-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.1);
+  transform: scale(1.08);
 }
 
 input[type="range"].studio-slider::-webkit-slider-thumb:active {
-  transform: scale(0.96);
+  transform: scale(0.95);
 }
 
 input[type="range"].studio-slider::-moz-range-thumb {
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   border-radius: 9999px;
-  background: #F8FAFC;
-  border: 2px solid #0B0D12;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+  background: var(--slider-thumb-bg);
+  border: 2.5px solid var(--slider-thumb-border);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.32);
   transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .led-anim {
-    animation: none !important;
-    transition: none !important;
-  }
+input[type="range"].studio-slider-sm::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-width: 2px;
 }
 
-/* Subtle scrollbar for device list and packet log */
+/* Hide scrollbars cleanly for horizontal quick scene carousels */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Subtle scrollbar for desktop panels and logs */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -83,14 +151,15 @@ input[type="range"].studio-slider::-moz-range-thumb {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.22);
+  background: rgba(148, 163, 184, 0.25);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.38);
+  background: rgba(148, 163, 184, 0.42);
 }
 
+/* Lightweight GPU-composited LED & scene effect preview animations */
 @keyframes led-marquee {
   0% {
     transform: translate3d(0%, 0, 0);
@@ -102,7 +171,7 @@ input[type="range"].studio-slider::-moz-range-thumb {
 
 @keyframes led-breathe {
   0%, 100% {
-    opacity: 0.28;
+    opacity: 0.3;
   }
   50% {
     opacity: 1;
@@ -114,6 +183,52 @@ input[type="range"].studio-slider::-moz-range-thumb {
     opacity: 1;
   }
   50%, 100% {
-    opacity: 0.08;
+    opacity: 0.1;
+  }
+}
+
+@keyframes effect-drift {
+  0% {
+    transform: translate3d(0%, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-12%, 0, 0) scale(1.04);
+  }
+  100% {
+    transform: translate3d(0%, 0, 0) scale(1);
+  }
+}
+
+@keyframes effect-pulse-glow {
+  0%, 100% {
+    opacity: 0.42;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes effect-flicker {
+  0%, 100% {
+    opacity: 0.85;
+    transform: translate3d(0, 0, 0);
+  }
+  33% {
+    opacity: 0.65;
+    transform: translate3d(-4%, 0, 0);
+  }
+  66% {
+    opacity: 1;
+    transform: translate3d(4%, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .led-anim,
+  .effect-anim {
+    animation: none !important;
+    transition: none !important;
   }
 }

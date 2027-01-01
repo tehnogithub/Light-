@@ -37,6 +37,10 @@ const inFlightDevices = new Set<string>();
 const activeRequestsByStrip = new Map<string, Set<ActiveRequest>>();
 const powerOffEpochByStrip = new Map<string, number>();
 
+export function getWledPowerOffEpoch(stripId: string): number {
+  return powerOffEpochByStrip.get(stripId) ?? 0;
+}
+
 function trackActiveRequest(stripId: string, req: ActiveRequest): void {
   let set = activeRequestsByStrip.get(stripId);
   if (!set) {
@@ -264,6 +268,7 @@ export const wledDriver: DeviceDriver = {
   ): Promise<Partial<Pick<LedStrip, 'power' | 'color' | 'brightness'>> | null> {
     const baseUrl = strip.wifiUrl?.trim();
     if (!baseUrl || isMixedContentUrl(baseUrl)) return null;
+    const epochBefore = getWledPowerOffEpoch(strip.id);
     const controller = new AbortController();
     const timer = globalThis.setTimeout(() => controller.abort(), 3000);
     try {
@@ -273,7 +278,9 @@ export const wledDriver: DeviceDriver = {
         headers: { Accept: 'application/json' },
       });
       if (!res.ok) return null;
+      if (getWledPowerOffEpoch(strip.id) !== epochBefore) return null;
       const state = (await res.json()) as WledState;
+      if (getWledPowerOffEpoch(strip.id) !== epochBefore) return null;
       return extractStripStateFromWled(state);
     } catch {
       return null;

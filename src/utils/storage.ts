@@ -10,8 +10,20 @@ import type {
   RgbOrder,
   ScheduleItem,
 } from '../types';
-import { DEFAULT_SCENES } from '../protocols/encoders';
-import { RGB_ORDERS, sanitizeWhiteBalance } from './color';
+import { DEFAULT_SCENES, EFFECT_LIST, PROTOCOL_SPECS } from '../protocols/encoders';
+import { RGB_ORDERS, clamp, sanitizeWhiteBalance } from './color';
+import {
+  sanitizeBookmark,
+  sanitizeGradient,
+  sanitizeRgb,
+  sanitizeScene,
+  sanitizeSchedule,
+  sanitizeStringArray,
+} from './backup';
+
+const VALID_PROTOCOL_IDS = new Set<string>(Object.keys(PROTOCOL_SPECS));
+const VALID_EFFECT_IDS = new Set<string>(EFFECT_LIST.map((e) => e.id));
+const DEFAULT_STRIP_COLOR: RGB = { r: 255, g: 132, b: 48 };
 
 export const STORAGE_SCENES_KEY = 'svetopult_custom_scenes_v1';
 export const STORAGE_STRIPS_KEY = 'svetopult_strips_v2';
@@ -85,25 +97,52 @@ export function sanitizeStrip(
   s: LedStrip,
   options?: { preserveLiveConnection?: boolean; liveConnected?: boolean; migrateGrad9?: boolean },
 ): LedStrip {
+  const safeProtocol =
+    typeof s.protocol === 'string' && VALID_PROTOCOL_IDS.has(s.protocol) ? s.protocol : 'lotus';
+  const safeConnectionType: LedStrip['connectionType'] =
+    s.connectionType === 'wifi' || s.connectionType === 'virtual' ? s.connectionType : 'ble';
+  const safeColor = sanitizeRgb(s.color, DEFAULT_STRIP_COLOR) ?? DEFAULT_STRIP_COLOR;
+  const safeBrightness =
+    typeof s.brightness === 'number' && Number.isFinite(s.brightness)
+      ? clamp(Math.round(s.brightness), 1, 100)
+      : 80;
+  const safeSpeed =
+    typeof s.speed === 'number' && Number.isFinite(s.speed)
+      ? clamp(Math.round(s.speed), 1, 100)
+      : 45;
+  const safeEffect: EffectId =
+    typeof s.effect === 'string' && VALID_EFFECT_IDS.has(s.effect) && s.effect !== 'spectrum-flow'
+      ? (s.effect as EffectId)
+      : 'static';
   const rawCode =
-    typeof s.idealRainbowMultCode === 'number'
+    typeof s.idealRainbowMultCode === 'number' && Number.isFinite(s.idealRainbowMultCode)
       ? Math.min(9, Math.max(0, Math.round(s.idealRainbowMultCode)))
       : 9;
   const magicModeSubtype: 3 | 6 = s.magicModeSubtype === 6 ? 6 : 3;
   const magicEffectCode =
-    typeof s.magicEffectCode === 'number'
+    typeof s.magicEffectCode === 'number' && Number.isFinite(s.magicEffectCode)
       ? Math.min(255, Math.max(0, Math.round(s.magicEffectCode)))
       : 0x8a;
   const connected =
-    s.connectionType === 'ble' || s.connectionType === 'wifi'
+    safeConnectionType === 'ble' || safeConnectionType === 'wifi'
       ? options?.preserveLiveConnection
         ? Boolean(options.liveConnected)
         : false
-      : s.connected;
+      : Boolean(s.connected);
 
   return {
     ...s,
-    effect: s.effect === 'spectrum-flow' ? 'static' : s.effect,
+    id: typeof s.id === 'string' && s.id.trim() ? s.id : `strip-${Date.now()}`,
+    name: typeof s.name === 'string' && s.name.trim() ? s.name.trim() : 'LED',
+    room: typeof s.room === 'string' ? s.room : '',
+    protocol: safeProtocol,
+    connectionType: safeConnectionType,
+    power: Boolean(s.power),
+    selected: Boolean(s.selected),
+    color: safeColor,
+    brightness: safeBrightness,
+    speed: safeSpeed,
+    effect: safeEffect,
     rgbOrder: sanitizeRgbOrder(s.rgbOrder),
     whiteBalance: sanitizeWhiteBalance(s.whiteBalance),
     idealMultMode: (s.idealMultMode === 'palette' ? 'palette' : 'short') as IdealMultMode,
@@ -113,7 +152,7 @@ export function sanitizeStrip(
     magicEffectCode,
     autoRestoreOnConnect: s.autoRestoreOnConnect !== false,
     connected,
-    isBusy: s.connectionType === 'ble' ? false : s.isBusy,
+    isBusy: safeConnectionType === 'ble' ? false : s.isBusy,
   };
 }
 
@@ -121,11 +160,16 @@ export function loadInitialStrips(): LedStrip[] {
   try {
     const raw = localStorage.getItem(STORAGE_STRIPS_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw) as LedStrip[];
+    const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     const migratedGrad9Key = 'svetopult_rainbow_wave_grad9_v1';
     const shouldMigrateGrad9 = !localStorage.getItem(migratedGrad9Key);
-    const result = parsed.map((s) => sanitizeStrip(s, { migrateGrad9: shouldMigrateGrad9 }));
+    const result = parsed
+      .filter(
+        (item): item is LedStrip =>
+          Boolean(item && typeof item === 'object' && typeof (item as { id?: unknown }).id === 'string'),
+      )
+      .map((s) => sanitizeStrip(s, { migrateGrad9: shouldMigrateGrad9 }));
     if (shouldMigrateGrad9) {
       localStorage.setItem(migratedGrad9Key, '1');
       localStorage.setItem(STORAGE_STRIPS_KEY, JSON.stringify(result));
@@ -151,9 +195,10 @@ export function loadInitialScenes(): LedScene[] {
   try {
     const raw = localStorage.getItem(STORAGE_SCENES_KEY);
     if (!raw) return DEFAULT_SCENES;
-    const custom = JSON.parse(raw) as LedScene[];
-    if (!Array.isArray(custom)) return DEFAULT_SCENES;
-    return [...DEFAULT_SCENES, ...custom.filter((s) => !s.isPreset)];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return DEFAULT_SCENES;
+    const custom = parsed.map(sanitizeScene).filter((s): s is LedScene => s !== null);
+    return [...DEFAULT_SCENES, ...custom];
   } catch {
     return DEFAULT_SCENES;
   }
@@ -172,22 +217,27 @@ export function loadInitialSchedules(): ScheduleItem[] {
   try {
     const raw = localStorage.getItem(STORAGE_SCHEDULES_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw) as ScheduleItem[];
+    const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
     const migratedKey = 'svetopult_sched_keep_state_v1';
     if (!localStorage.getItem(migratedKey)) {
-      const migrated = parsed.map((item) => {
-        if (item.id.startsWith('slot-on-') && item.action === 'on') {
-          const { brightness: _b, color: _c, effect: _e, ...rest } = item;
-          return rest;
-        }
-        return item;
-      });
+      const migrated = parsed
+        .map((item) => {
+          if (item && typeof item === 'object') {
+            const obj = item as Record<string, unknown>;
+            if (typeof obj.id === 'string' && obj.id.startsWith('slot-on-') && obj.action === 'on') {
+              const { brightness: _b, color: _c, effect: _e, ...rest } = obj;
+              return sanitizeSchedule(rest);
+            }
+          }
+          return sanitizeSchedule(item);
+        })
+        .filter((item): item is ScheduleItem => item !== null);
       localStorage.setItem(migratedKey, '1');
       localStorage.setItem(STORAGE_SCHEDULES_KEY, JSON.stringify(migrated));
       return migrated;
     }
-    return parsed;
+    return parsed.map(sanitizeSchedule).filter((item): item is ScheduleItem => item !== null);
   } catch {
     return [];
   }
@@ -205,8 +255,9 @@ export function loadInitialFavorites(): RGB[] {
   try {
     const raw = localStorage.getItem(STORAGE_FAVORITES_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw) as RGB[];
-    return Array.isArray(parsed) ? parsed : [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((c) => sanitizeRgb(c)).filter((c): c is RGB => c !== null);
   } catch {
     return [];
   }
@@ -224,8 +275,9 @@ export function loadInitialBookmarks(): EffectBookmark[] {
   try {
     const raw = localStorage.getItem(STORAGE_BOOKMARKS_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw) as EffectBookmark[];
-    return Array.isArray(parsed) ? parsed : [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map(sanitizeBookmark).filter((b): b is EffectBookmark => b !== null);
   } catch {
     return [];
   }
@@ -247,8 +299,8 @@ export function loadPinnedSceneIds(): string[] {
   try {
     const raw = localStorage.getItem(STORAGE_PINNED_SCENES_KEY);
     if (!raw) return ['rainbow-wave-preset'];
-    const parsed = JSON.parse(raw) as string[];
-    return Array.isArray(parsed) ? parsed : [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? sanitizeStringArray(parsed, 100) : [];
   } catch {
     return ['rainbow-wave-preset'];
   }
@@ -379,12 +431,12 @@ export function loadInitialGradients(): CustomGradientPreset[] {
   try {
     const raw = localStorage.getItem(STORAGE_GRADIENTS_KEY);
     if (!raw) return DEFAULT_GRADIENT_PRESETS;
-    const custom = JSON.parse(raw) as CustomGradientPreset[];
-    if (!Array.isArray(custom)) return DEFAULT_GRADIENT_PRESETS;
-    return [
-      ...DEFAULT_GRADIENT_PRESETS,
-      ...custom.filter((g) => !g.isPreset && Array.isArray(g.colors) && g.colors.length >= 2),
-    ];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return DEFAULT_GRADIENT_PRESETS;
+    const custom = parsed
+      .map(sanitizeGradient)
+      .filter((g): g is CustomGradientPreset => g !== null);
+    return [...DEFAULT_GRADIENT_PRESETS, ...custom];
   } catch {
     return DEFAULT_GRADIENT_PRESETS;
   }
@@ -424,8 +476,8 @@ export function loadPlaylistSceneIds(): string[] {
   try {
     const raw = localStorage.getItem(STORAGE_PLAYLIST_IDS_KEY);
     if (!raw) return [];
-    const parsed = JSON.parse(raw) as string[];
-    return Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string') : [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? sanitizeStringArray(parsed, 100) : [];
   } catch {
     return [];
   }

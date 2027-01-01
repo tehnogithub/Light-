@@ -9,7 +9,7 @@
     <meta property="og:description" content="Управление разными Bluetooth LED-лентами из одной панели: Lotus Lantern, Magic Lantern, ideal LED+ и Triones." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#0B0D12" />
+    <meta name="theme-color" content="#080A0F" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -20,8 +20,22 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('svetopult_theme_v1');
+          var isLight = t === 'light';
+          var r = document.documentElement;
+          r.classList.toggle('dark', !isLight);
+          r.classList.toggle('light', isLight);
+          r.style.colorScheme = isLight ? 'light' : 'dark';
+          var m = document.querySelector('meta[name="theme-color"]');
+          if (m) m.setAttribute('content', isLight ? '#F3F5F9' : '#080A0F');
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-[#0B0D12] text-[#F1F5F9] antialiased selection:bg-white/20">
+  <body class="bg-[#F3F5F9] dark:bg-[#080A0F] text-slate-900 dark:text-[#F1F5F9] antialiased selection:bg-slate-900/15 dark:selection:bg-white/20 transition-colors duration-200">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -10,7 +10,7 @@ interface StripVisualizerProps {
 function getStripGradient(strip: LedStrip): string {
   const { color, effect } = strip;
   if (!strip.power) {
-    return 'linear-gradient(90deg, #1E2430 0%, #242B38 50%, #1E2430 100%)';
+    return 'linear-gradient(90deg, #64748B 0%, #94A3B8 50%, #64748B 100%)';
   }
   if (effect === 'rainbow' || effect === 'rainbow-wave' || effect === 'spectrum-flow') {
     return 'linear-gradient(90deg, #FF3B5C 0%, #FF9F1C 16%, #FFE600 32%, #2DD881 48%, #22B8CF 64%, #5C6BFF 80%, #E03CC4 92%, #FF3B5C 100%)';
@@ -78,9 +78,9 @@ export const StripVisualizer = memo(function StripVisualizer({ strips }: StripVi
 
   if (strips.length === 0) {
     return (
-      <div className="rounded-xl border border-white/[0.08] bg-[#10131A] px-5 py-6 text-center text-sm text-slate-400">
+      <div className="rounded-xl sh-inset px-5 py-6 text-center text-sm text-slate-500 dark:text-slate-400">
         {t(
-          'Выберите хотя бы одну ленту в списке слева, чтобы увидеть предварительный просмотр свечения.',
+          'Выберите хотя бы одну ленту, чтобы увидеть предварительный просмотр свечения.',
           'Select at least one strip to preview its live glow.',
         )}
       </div>
@@ -97,29 +97,27 @@ export const StripVisualizer = memo(function StripVisualizer({ strips }: StripVi
             : rgbCss(strip.color, 0.65);
         const gradient = getStripGradient(strip);
         const animStyle = getAnimationStyle(strip.effect, strip.speed, strip.power, strip.rainbowDirection);
-        const diodeColor = strip.power ? 'rgba(255,255,255,0.62)' : 'rgba(148,163,184,0.2)';
+        const diodeColor = strip.power ? 'rgba(255,255,255,0.68)' : 'rgba(148,163,184,0.28)';
 
         return (
           <div key={strip.id} className="space-y-1.5">
-            <div className="flex items-center justify-between gap-4 text-xs text-slate-400">
+            <div className="flex items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
               <div className="flex items-center gap-2 min-w-0">
-                <span className="font-medium text-slate-200 truncate">
+                <span className="font-medium text-slate-900 dark:text-slate-200 truncate">
                   {localizeDefaultText(strip.name, lang)}
                 </span>
-                <span aria-hidden="true" className="text-slate-600">·</span>
+                <span aria-hidden="true" className="opacity-40">·</span>
                 <span className="truncate">{localizeDefaultText(strip.room, lang)}</span>
               </div>
-              <span className="font-mono tabular-nums whitespace-nowrap shrink-0 text-slate-400">
+              <span className="font-mono tabular-nums whitespace-nowrap shrink-0 text-slate-600 dark:text-slate-400">
                 {strip.power ? `${strip.brightness}%` : t('Выкл', 'Off')}
               </span>
             </div>
 
-            {/* Physical PCB-style LED strip bar */}
-            <div className="relative h-7 rounded-lg bg-[#0D1017] border border-white/[0.08] px-3 flex items-center overflow-hidden">
-              {/* Soft optical spill (GPU-composited translate3d) */}
+            <div className="relative h-8 rounded-xl bg-slate-200/80 dark:bg-[#0B0E15] border border-slate-900/[0.08] dark:border-white/[0.08] px-3 flex items-center overflow-hidden">
               <div
                 aria-hidden="true"
-                className="absolute inset-x-2 top-1/2 -translate-y-1/2 h-3 rounded-full blur-md overflow-hidden transition-[opacity,box-shadow] duration-200"
+                className="absolute inset-x-2 top-1/2 -translate-y-1/2 h-3.5 rounded-full blur-md overflow-hidden transition-[opacity,box-shadow] duration-200"
                 style={{
                   opacity: intensity * 0.85,
                   boxShadow: strip.power ? `0 0 18px ${glowColor}` : 'none',
@@ -134,12 +132,11 @@ export const StripVisualizer = memo(function StripVisualizer({ strips }: StripVi
                 />
               </div>
 
-              {/* Diffused continuous bar (GPU-composited translate3d) */}
               <div
                 aria-hidden="true"
-                className="relative h-2 w-full rounded-full overflow-hidden transition-opacity duration-200"
+                className="relative h-2.5 w-full rounded-full overflow-hidden transition-opacity duration-200"
                 style={{
-                  opacity: strip.power ? 0.25 + intensity * 0.75 : 0.45,
+                  opacity: strip.power ? 0.35 + intensity * 0.65 : 0.25,
                 }}
               >
                 <div
@@ -151,13 +148,12 @@ export const StripVisualizer = memo(function StripVisualizer({ strips }: StripVi
                 />
               </div>
 
-              {/* SMD 5050 diode dividers rendered via repeating-linear-gradient (1 DOM node) */}
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-x-3 top-1/2 -translate-y-1/2 h-[5px]"
                 style={{
                   backgroundImage: `repeating-linear-gradient(90deg, ${diodeColor} 0px, ${diodeColor} 3px, transparent 3px, transparent 4.16%)`,
-                  opacity: strip.power ? 0.35 + intensity * 0.65 : 0.45,
+                  opacity: strip.power ? 0.4 + intensity * 0.6 : 0.35,
                 }}
               />
             </div>

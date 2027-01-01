@@ -29,9 +29,9 @@ export function IosBluefyBanner() {
   };
 
   return (
-    <div className="rounded-2xl border border-sky-400/30 bg-sky-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-      <div className="flex items-start gap-3 text-xs text-sky-100 leading-relaxed">
-        <Smartphone className="w-4 h-4 mt-0.5 shrink-0 text-sky-300" />
+    <div className="rounded-2xl border border-sky-500/30 bg-sky-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex items-start gap-3 text-xs text-sky-900 dark:text-sky-100 leading-relaxed">
+        <Smartphone className="w-4 h-4 mt-0.5 shrink-0 text-sky-600 dark:text-sky-300" />
         <p>
           {t(
             'На iPhone обычный Safari не поддерживает Bluetooth-управление. Скопируйте ссылку и откройте её в бесплатном браузере Bluefy (App Store) — там всё заработает и сохранится оффлайн.',
@@ -43,7 +43,7 @@ export function IosBluefyBanner() {
         <button
           type="button"
           onClick={() => void handleCopy()}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-400 text-[#0B0D12] hover:bg-sky-300 transition-colors whitespace-nowrap"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-500 text-white dark:bg-sky-400 dark:text-[#080A0F] hover:opacity-90 transition-opacity whitespace-nowrap"
         >
           {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
           <span>{copied ? t('Скопировано', 'Copied') : t('Для Bluefy', 'Copy link')}</span>
@@ -52,7 +52,7 @@ export function IosBluefyBanner() {
           type="button"
           onClick={() => setDismissed(true)}
           aria-label={t('Скрыть подсказку', 'Dismiss hint')}
-          className="p-1.5 rounded-lg text-sky-200/70 hover:text-white hover:bg-white/[0.08] transition-colors"
+          className="p-1.5 rounded-lg text-sky-700/70 dark:text-sky-200/70 hover:text-sky-950 dark:hover:text-white hover:bg-sky-500/15 transition-colors"
         >
           <X className="w-3.5 h-3.5" />
         </button>

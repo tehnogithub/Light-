@@ -40,6 +40,7 @@ import {
   writeBytesToStrip,
 } from './protocols/webBluetooth';
 import { getStripCapabilities } from './drivers/registry';
+import { getWledPowerOffEpoch, wledDriver } from './drivers/wledDriver';
 import {
   buildWledBrightnessPayload,
   buildWledColorPayload,
@@ -74,6 +75,7 @@ import { useStripTransport } from './hooks/useStripTransport';
 import { useAutomation } from './hooks/useAutomation';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { useImportExport } from './hooks/useImportExport';
+import { useTheme } from './hooks/useTheme';
 import {
   useGradientFlow,
   usePlaylistRunner,
@@ -114,6 +116,7 @@ const ManualDeviceModal = lazy(() =>
 
 export default function App() {
   const { lang, t } = useLanguage();
+  const { isDark, toggleTheme } = useTheme();
   const [initialSetup] = useState(() => {
     const loadedStrips = loadInitialStrips();
     const shouldAutoOpen = loadAutoOpenLast();
@@ -205,6 +208,7 @@ export default function App() {
     dispatchToStrips,
     scheduleDispatch,
     cancelPendingDispatches,
+    clearStripDispatchSlots,
     scheduleRestoreState,
     restoreStripAfterConnect,
     fadeTimerRef,
@@ -324,6 +328,31 @@ export default function App() {
         window.clearTimeout(bgDisconnectTimerRef.current);
         bgDisconnectTimerRef.current = null;
       }
+    };
+  }, []);
+
+  // Sync live state of saved Wi-Fi WLED controllers once on startup (epoch-guarded).
+  useEffect(() => {
+    let cancelled = false;
+    const wifiStrips = stripsRef.current.filter(
+      (s) => s.connectionType === 'wifi' && Boolean(s.wifiUrl),
+    );
+    if (wifiStrips.length === 0) return;
+
+    void Promise.allSettled(
+      wifiStrips.map(async (strip) => {
+        const epochBefore = getWledPowerOffEpoch(strip.id);
+        const liveState = await wledDriver.queryState?.(strip);
+        if (cancelled || !liveState) return;
+        if (getWledPowerOffEpoch(strip.id) !== epochBefore) return;
+        setStrips((prev) =>
+          prev.map((s) => (s.id === strip.id ? { ...s, connected: true, ...liveState } : s)),
+        );
+      }),
+    );
+
+    return () => {
+      cancelled = true;
     };
   }, []);
 
@@ -562,11 +591,16 @@ export default function App() {
     );
   };
 
-  const handleMasterPower = (nextPower: boolean) => {
-    const targets = stripsRef.current.filter((s) => s.selected);
+  const handleMasterPower = (nextPower: boolean, explicitTargets?: LedStrip[]) => {
+    const targets = explicitTargets ?? stripsRef.current.filter((s) => s.selected);
     if (targets.length === 0) return;
+    const targetIds = new Set(targets.map((t) => t.id));
     tapHaptic(12);
-    setStrips((prev) => prev.map((s) => (s.selected ? { ...s, power: nextPower } : s)));
+    setStrips((prev) =>
+      prev.map((s) =>
+        targetIds.has(s.id) ? { ...s, power: nextPower, ...(explicitTargets ? { selected: true } : {}) } : s,
+      ),
+    );
     void dispatchToStrips(targets, (s) =>
       attachWifi(s, encodePower(s.protocol, nextPower), buildWledPowerPayload(nextPower)),
     );
@@ -609,16 +643,21 @@ export default function App() {
     );
   };
 
-  const handleColorChange = (rgb: RGB) => {
-    const targets = stripsRef.current.filter((s) => s.selected);
+  const handleColorChange = (rgb: RGB, explicitTargets?: LedStrip[]) => {
+    const targets = explicitTargets ?? stripsRef.current.filter((s) => s.selected);
     if (targets.length === 0) return;
+    const targetIds = new Set(targets.map((t) => t.id));
     if (fadeTimerRef.current) {
       window.clearInterval(fadeTimerRef.current);
       fadeTimerRef.current = null;
     }
     setActiveGradientId(null);
     setStrips((prev) =>
-      prev.map((s) => (s.selected ? { ...s, color: rgb, power: true, effect: 'static' } : s)),
+      prev.map((s) =>
+        targetIds.has(s.id)
+          ? { ...s, color: rgb, power: true, effect: 'static', ...(explicitTargets ? { selected: true } : {}) }
+          : s,
+      ),
     );
     scheduleDispatch(
       targets,
@@ -649,10 +688,17 @@ export default function App() {
     if (parsed) handleColorChange(parsed);
   };
 
-  const handleBrightnessChange = (brightness: number) => {
-    const targets = stripsRef.current.filter((s) => s.selected);
+  const handleBrightnessChange = (brightness: number, explicitTargets?: LedStrip[]) => {
+    const targets = explicitTargets ?? stripsRef.current.filter((s) => s.selected);
     if (targets.length === 0) return;
-    setStrips((prev) => prev.map((s) => (s.selected ? { ...s, brightness, power: true } : s)));
+    const targetIds = new Set(targets.map((t) => t.id));
+    setStrips((prev) =>
+      prev.map((s) =>
+        targetIds.has(s.id)
+          ? { ...s, brightness, power: true, ...(explicitTargets ? { selected: true } : {}) }
+          : s,
+      ),
+    );
     scheduleDispatch(
       targets,
       (s) =>
@@ -1137,7 +1183,7 @@ export default function App() {
 
   const handleDisconnectStrip = (id: string) => {
     const target = stripsRef.current.find((s) => s.id === id);
-    cancelPendingDispatches();
+    clearStripDispatchSlots(id);
     if (target?.connectionType !== 'wifi') {
       disconnectBleStrip(id);
     }
@@ -1328,6 +1374,7 @@ export default function App() {
     if (strip.connectionType === 'wifi') {
       if (!strip.wifiUrl) return;
       setReconnectingId(strip.id);
+      const epochBefore = getWledPowerOffEpoch(strip.id);
       try {
         const res = await probeWledDevice(strip.wifiUrl);
         if (!res.ok) {
@@ -1337,7 +1384,8 @@ export default function App() {
           showNotice(langRef.current === 'en' ? res.messageEn : res.messageRu);
           return;
         }
-        const liveState = extractStripStateFromWled(res.state);
+        const canApplyLiveState = getWledPowerOffEpoch(strip.id) === epochBefore;
+        const liveState = canApplyLiveState ? extractStripStateFromWled(res.state) : null;
         setStrips((prev) =>
           prev.map((s) =>
             s.id === strip.id
@@ -1405,7 +1453,7 @@ export default function App() {
   };
 
   const handleRemoveStrip = (id: string) => {
-    cancelPendingDispatches();
+    clearStripDispatchSlots(id);
     const target = strips.find((s) => s.id === id);
     if (target?.connectionType === 'ble') disconnectBleStrip(id);
     setStrips((prev) => {
@@ -2040,12 +2088,14 @@ export default function App() {
   );
 
   return (
-    <div className="min-h-screen bg-[#0B0D12] text-[#F1F5F9] flex flex-col">
+    <div className="min-h-screen bg-[#F3F5F9] dark:bg-[#080A0F] text-slate-900 dark:text-[#F1F5F9] flex flex-col transition-colors duration-200">
       <AppHeader
         activeTab={activeTab}
+        isDark={isDark}
         isScanning={isScanning}
         reconnectingId={reconnectingId}
         quickReconnectTarget={quickReconnectTarget}
+        onToggleTheme={toggleTheme}
         onSelectTab={setActiveTab}
         onReconnect={handleReconnectStrip}
         onScan={() => {
@@ -2054,17 +2104,17 @@ export default function App() {
         }}
       />
 
-      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 pt-6 pb-24 sm:pt-8 md:pb-8">
+      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 pt-5 pb-24 sm:pt-7 md:pb-8">
         {notice && (
           <div
             role="status"
-            className="mb-5 rounded-xl border border-white/[0.12] bg-[#161B26] px-4 py-2.5 text-sm text-slate-200 flex items-center justify-between gap-4"
+            className="mb-5 rounded-2xl sh-card px-4 py-3 text-sm text-slate-800 dark:text-slate-100 flex items-center justify-between gap-4"
           >
             <span>{notice}</span>
             <button
               type="button"
               onClick={() => setNotice(null)}
-              className="text-xs text-slate-400 hover:text-slate-200 whitespace-nowrap"
+              className="text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 whitespace-nowrap"
             >
               {t('Скрыть', 'Dismiss')}
             </button>
@@ -2074,6 +2124,11 @@ export default function App() {
         {activeTab === 'devices' && (
           <DevicesHome
             strips={strips}
+            scenes={scenes}
+            pinnedSceneIds={pinnedSceneIds}
+            activeColor={activeColor}
+            activeBrightness={activeBrightness}
+            favoriteColors={favoriteColors}
             isScanning={isScanning}
             scanError={scanError}
             reconnectingId={reconnectingId}
@@ -2089,10 +2144,27 @@ export default function App() {
             onOpenStrip={handleOpenStrip}
             onOpenGroup={handleOpenGroup}
             onOpenRoom={handleOpenRoom}
+            onOpenScenesTab={() => setActiveTab('scenes')}
+            onApplyScene={(sc) => handleApplyScene(sc)}
+            onQuickColorChange={(rgb) => {
+              const allTargets = stripsRef.current;
+              const explicit = selectedStrips.length === 0 && allTargets.length > 0 ? allTargets : undefined;
+              handleColorChange(rgb, explicit);
+            }}
+            onQuickBrightnessChange={(brightness) => {
+              const allTargets = stripsRef.current;
+              const explicit = selectedStrips.length === 0 && allTargets.length > 0 ? allTargets : undefined;
+              handleBrightnessChange(brightness, explicit);
+            }}
             onTogglePower={handleToggleSinglePower}
             onToggleRoomPower={handleToggleRoomPower}
             onRoomBrightnessChange={handleRoomBrightnessChange}
             onTurnOffAll={handleTurnOffAll}
+            onMasterPowerAll={(nextPower) => {
+              const allTargets = stripsRef.current;
+              const explicit = selectedStrips.length === 0 && allTargets.length > 0 ? allTargets : undefined;
+              handleMasterPower(nextPower, explicit);
+            }}
             onReconnect={handleReconnectStrip}
             onOpenSettings={(strip) => setSettingsStripId(strip.id)}
             onDisconnectAll={handleDisconnectAllBle}

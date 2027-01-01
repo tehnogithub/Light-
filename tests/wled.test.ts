@@ -24,6 +24,13 @@ test('normalizeWledUrl cleans IPs, hostnames, trailing slashes, and rejects inva
   assert.equal(normalizeWledUrl('https://wled.home.local:8443/'), 'https://wled.home.local:8443');
   assert.equal(normalizeWledUrl('ftp://192.168.1.50'), null);
   assert.equal(normalizeWledUrl(''), null);
+  // Reject incomplete IPv4 / trailing-dot hosts that WHATWG URL would silently coerce.
+  assert.equal(normalizeWledUrl('192.168.1.'), null);
+  assert.equal(normalizeWledUrl('http://192.168.1./'), null);
+  assert.equal(normalizeWledUrl('192.168.1'), null);
+  assert.equal(normalizeWledUrl('192.168.1.999'), null);
+  assert.equal(normalizeWledUrl('192.168..1.1'), null);
+  assert.equal(normalizeWledUrl('wled-desk.local.'), null);
 });
 
 test('isMixedContentUrl flags http targets when app runs on https', () => {
@@ -336,5 +343,55 @@ test('wledDriver power: false aborts in-flight non-power-off HTTP requests witho
     globalThis.fetch = originalFetch;
   }
 });
+
+test('wledDriver queryState discards stale on: true response if power: false arrived in flight', async () => {
+  const { wledDriver } = await import('../src/drivers/wledDriver.ts');
+  const strip: LedStrip = {
+    id: 'wled-query-epoch-1',
+    name: 'WLED Query Epoch',
+    room: 'Office',
+    protocol: 'lotus',
+    connectionType: 'wifi',
+    wifiProtocol: 'wled',
+    wifiUrl: 'http://192.168.1.92',
+    connected: true,
+    selected: true,
+    power: true,
+    color: { r: 255, g: 0, b: 0 },
+    brightness: 80,
+    effect: 'static',
+    speed: 50,
+  };
+
+  const originalFetch = globalThis.fetch;
+  let releaseQuery!: () => void;
+  const queryGate = new Promise<void>((resolve) => {
+    releaseQuery = resolve;
+  });
+
+  try {
+    globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === 'GET') {
+        await queryGate;
+        return new Response(JSON.stringify({ on: true, bri: 200 }), { status: 200 });
+      }
+      return new Response('', { status: 200 });
+    }) as typeof fetch;
+
+    const queryPromise = wledDriver.queryState!(strip);
+    await wledDriver.sendPacket(
+      strip,
+      { commandLabel: 'power-off', bytes: new Uint8Array(), encrypted: false, wifiPayload: { on: false } },
+      { coalesceKey: 'power' },
+    );
+    releaseQuery();
+
+    const state = await queryPromise;
+    assert.equal(state, null);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 
 

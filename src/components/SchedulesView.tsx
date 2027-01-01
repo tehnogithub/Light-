@@ -100,10 +100,10 @@ export function SchedulesView({
     <div className="max-w-3xl mx-auto space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-100">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
             {t('Расписание', 'Schedules')}
           </h1>
-          <p className="mt-1 text-sm text-slate-400">
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
             {targetStrips.length === 0
               ? t(
                   'Добавьте ленту, чтобы настроить включение и выключение по времени.',
@@ -135,7 +135,7 @@ export function SchedulesView({
               ? t('Синхронизировать встроенные часы Lotus / Magic', 'Sync built-in RTC on Lotus / Magic')
               : t('Выбранные ленты не имеют встроенных часов', 'Selected strips do not have a built-in clock')
           }
-          className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-medium border border-white/[0.12] bg-[#12151D] text-slate-200 hover:bg-[#191E2A] hover:text-white disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 rounded-xl text-xs font-medium sh-card text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white disabled:opacity-40 transition-colors whitespace-nowrap shrink-0"
         >
           <Clock className="w-3.5 h-3.5" />
           <span>{t('Синхронизировать часы', 'Sync clock')}</span>
@@ -147,10 +147,10 @@ export function SchedulesView({
           <button
             type="button"
             onClick={() => setSelectedTarget('all')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
+            className={`px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap ${
               selectedTarget === 'all'
-                ? 'bg-slate-100 border-slate-100 text-[#0B0D12]'
-                : 'bg-[#12151D] border-white/[0.08] text-slate-300 hover:border-white/[0.22]'
+                ? 'bg-slate-900 border-slate-900 text-white dark:bg-slate-100 dark:border-slate-100 dark:text-[#080A0F]'
+                : 'sh-card text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             {t(`Все ленты (${strips.length})`, `All strips (${strips.length})`)}
@@ -160,10 +160,10 @@ export function SchedulesView({
               key={strip.id}
               type="button"
               onClick={() => setSelectedTarget(strip.id)}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
+              className={`px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap ${
                 selectedTarget === strip.id
-                  ? 'bg-slate-100 border-slate-100 text-[#0B0D12]'
-                  : 'bg-[#12151D] border-white/[0.08] text-slate-300 hover:border-white/[0.22]'
+                  ? 'bg-slate-900 border-slate-900 text-white dark:bg-slate-100 dark:border-slate-100 dark:text-[#080A0F]'
+                  : 'sh-card text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
               {localizeDefaultText(strip.name, lang)}

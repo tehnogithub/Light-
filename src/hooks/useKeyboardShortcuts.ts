@@ -15,6 +15,7 @@ export function useKeyboardShortcuts(params: {
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
         return;
       }
+      if (document.querySelector('[role="dialog"]')) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (!keyActionsRef.current.hasSelected) return;
 
