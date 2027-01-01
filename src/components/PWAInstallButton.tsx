@@ -27,7 +27,11 @@ export function PWAInstallButton() {
         onClick={handleClick}
         aria-label={t('Установить приложение', 'Install app')}
         title={t('Установить как приложение', 'Install as app')}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.08] px-2.5 sm:px-3 py-1.5 text-xs font-medium text-slate-100 hover:bg-white/[0.14] transition-colors whitespace-nowrap shrink-0"
+        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 sm:px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+          isInstallable
+            ? 'border-emerald-400/40 bg-emerald-500/20 text-emerald-100 hover:bg-emerald-500/30'
+            : 'border-white/[0.12] bg-white/[0.08] text-slate-100 hover:bg-white/[0.14]'
+        }`}
       >
         <Download className="w-3.5 h-3.5 shrink-0" />
         <span className="hidden sm:inline">{t('Установить', 'Install')}</span>

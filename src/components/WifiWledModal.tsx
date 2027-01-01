@@ -20,6 +20,7 @@ interface WifiWledModalProps {
     initialPower?: boolean;
     initialBrightness?: number;
     initialColor?: { r: number; g: number; b: number };
+    verified?: boolean;
   }) => void;
 }
 
@@ -82,6 +83,27 @@ export function WifiWledModal({ open, onClose, onAdd }: WifiWledModalProps) {
       initialPower: typeof verified.state?.on === 'boolean' ? verified.state.on : undefined,
       initialBrightness,
       initialColor,
+      verified: true,
+    });
+    setVerified(null);
+    setError(null);
+    setName('');
+    setRoom('');
+    onClose();
+  };
+
+  const handleSaveWithoutProbe = () => {
+    if (!normalizedPreview) {
+      setError(
+        t('Введите корректный IP или URL WLED-контроллера.', 'Enter a valid WLED IP or URL.'),
+      );
+      return;
+    }
+    onAdd({
+      name: name.trim() || normalizedPreview.replace(/^https?:\/\//, ''),
+      room: room.trim() || 'Wi-Fi',
+      baseUrl: normalizedPreview,
+      verified: false,
     });
     setVerified(null);
     setError(null);
@@ -189,22 +211,32 @@ export function WifiWledModal({ open, onClose, onAdd }: WifiWledModalProps) {
             </div>
           </div>
 
-          <button
-            type="submit"
-            disabled={probing || !address.trim()}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-white/[0.1] text-slate-100 hover:bg-white/[0.16] disabled:opacity-45 transition-colors"
-          >
-            {probing ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Wifi className="w-4 h-4 text-sky-400" />
-            )}
-            <span>
-              {probing
-                ? t('Проверяем /json/info...', 'Probing /json/info...')
-                : t('Проверить доступность', 'Test connection')}
-            </span>
-          </button>
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <button
+              type="submit"
+              disabled={probing || !address.trim()}
+              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-white/[0.1] text-slate-100 hover:bg-white/[0.16] disabled:opacity-45 transition-colors"
+            >
+              {probing ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Wifi className="w-4 h-4 text-sky-400" />
+              )}
+              <span>
+                {probing
+                  ? t('Проверяем...', 'Probing...')
+                  : t('Проверить', 'Test')}
+              </span>
+            </button>
+            <button
+              type="button"
+              disabled={!normalizedPreview}
+              onClick={handleSaveWithoutProbe}
+              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-slate-100 text-[#0B0D12] hover:bg-white disabled:opacity-40 transition-colors"
+            >
+              <span>{t('Сохранить без проверки', 'Save without testing')}</span>
+            </button>
+          </div>
         </form>
 
         {error && (

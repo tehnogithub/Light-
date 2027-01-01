@@ -8,6 +8,7 @@ import {
   Layers,
   Link2,
   Link2Off,
+  Plus,
   Power,
   Search,
   Settings2,
@@ -38,6 +39,7 @@ interface DevicesHomeProps {
   onToggleKeepAliveActive: (enabled: boolean) => void;
   onScan: () => Promise<void>;
   onOpenAddWifi: () => void;
+  onOpenAddManual: () => void;
   onOpenStrip: (id: string) => void;
   onOpenGroup: () => void;
   onOpenRoom: (room: string) => void;
@@ -65,6 +67,7 @@ export const DevicesHome = memo(function DevicesHome({
   onToggleKeepAliveActive,
   onScan,
   onOpenAddWifi,
+  onOpenAddManual,
   onOpenStrip,
   onOpenGroup,
   onOpenRoom,
@@ -186,6 +189,15 @@ export const DevicesHome = memo(function DevicesHome({
 
           <button
             type="button"
+            onClick={onOpenAddManual}
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-medium text-slate-200 border border-white/[0.14] bg-[#12151D] hover:bg-[#191E2A] hover:text-white transition-colors whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{t('Добавить вручную', 'Add manually')}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={onLoadDemo}
             className="w-full sm:w-auto px-6 py-3 rounded-xl text-sm font-medium text-slate-300 border border-white/[0.1] bg-[#12151D] hover:bg-[#191E2A] hover:text-white transition-colors whitespace-nowrap"
           >
@@ -282,6 +294,14 @@ export const DevicesHome = memo(function DevicesHome({
               <span>{t(`Группой (${strips.length})`, `Group (${strips.length})`)}</span>
             </button>
           )}
+          <button
+            type="button"
+            onClick={onOpenAddManual}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium border border-white/[0.14] bg-[#12151D] text-slate-200 hover:bg-[#191E2A] hover:text-white transition-colors whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{t('Вручную', 'Add manually')}</span>
+          </button>
           <button
             type="button"
             disabled={isScanning}
@@ -650,12 +670,12 @@ export const DevicesHome = memo(function DevicesHome({
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                 {realStrips.map(renderStripCard)}
 
-                <div className="grid grid-cols-2 gap-2.5 min-h-[132px]">
+                <div className="grid grid-cols-3 gap-2.5 min-h-[132px]">
                   <button
                     type="button"
                     disabled={isScanning}
                     onClick={() => void onScan()}
-                    className="rounded-2xl border border-dashed border-white/[0.14] hover:border-white/[0.3] bg-transparent hover:bg-white/[0.02] p-4 flex flex-col items-center justify-center gap-2 text-slate-400 hover:text-slate-100 disabled:opacity-50 transition-colors text-center"
+                    className="rounded-2xl border border-dashed border-white/[0.14] hover:border-white/[0.3] bg-transparent hover:bg-white/[0.02] p-3 flex flex-col items-center justify-center gap-2 text-slate-400 hover:text-slate-100 disabled:opacity-50 transition-colors text-center"
                   >
                     {isScanning ? (
                       <BluetoothSearching className="w-5 h-5 text-sky-400" />
@@ -665,17 +685,27 @@ export const DevicesHome = memo(function DevicesHome({
                     <span className="text-xs font-medium leading-tight">
                       {isScanning
                         ? t('Поиск...', 'Scanning...')
-                        : t('Добавить Bluetooth', 'Add Bluetooth')}
+                        : t('Bluetooth', 'Bluetooth')}
                     </span>
                   </button>
                   <button
                     type="button"
                     onClick={onOpenAddWifi}
-                    className="rounded-2xl border border-dashed border-sky-400/25 hover:border-sky-400/50 bg-sky-500/[0.04] hover:bg-sky-500/[0.08] p-4 flex flex-col items-center justify-center gap-2 text-sky-300 hover:text-sky-100 transition-colors text-center"
+                    className="rounded-2xl border border-dashed border-sky-400/25 hover:border-sky-400/50 bg-sky-500/[0.04] hover:bg-sky-500/[0.08] p-3 flex flex-col items-center justify-center gap-2 text-sky-300 hover:text-sky-100 transition-colors text-center"
                   >
                     <Wifi className="w-5 h-5" />
                     <span className="text-xs font-medium leading-tight">
-                      {t('Добавить Wi-Fi WLED', 'Add Wi-Fi WLED')}
+                      {t('Wi-Fi WLED', 'Wi-Fi WLED')}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onOpenAddManual}
+                    className="rounded-2xl border border-dashed border-white/[0.14] hover:border-white/[0.3] bg-transparent hover:bg-white/[0.02] p-3 flex flex-col items-center justify-center gap-2 text-slate-300 hover:text-slate-100 transition-colors text-center"
+                  >
+                    <Plus className="w-5 h-5" />
+                    <span className="text-xs font-medium leading-tight">
+                      {t('Вручную', 'Manual')}
                     </span>
                   </button>
                 </div>

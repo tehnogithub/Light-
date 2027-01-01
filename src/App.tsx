@@ -108,6 +108,9 @@ const ScenesView = lazy(() =>
 const WifiWledModal = lazy(() =>
   import('./components/WifiWledModal').then((m) => ({ default: m.WifiWledModal })),
 );
+const ManualDeviceModal = lazy(() =>
+  import('./components/ManualDeviceModal').then((m) => ({ default: m.ManualDeviceModal })),
+);
 
 export default function App() {
   const { lang, t } = useLanguage();
@@ -163,6 +166,7 @@ export default function App() {
   const [playlistRemainingSec, setPlaylistRemainingSec] = useState(0);
   const [qrSyncOpen, setQrSyncOpen] = useState(false);
   const [wifiModalOpen, setWifiModalOpen] = useState(false);
+  const [manualModalOpen, setManualModalOpen] = useState(false);
   const [settingsStripId, setSettingsStripId] = useState<string | null>(null);
   const [reconnectingId, setReconnectingId] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState(false);
@@ -362,15 +366,15 @@ export default function App() {
         characteristicUuid: res.characteristicUuid,
       };
 
-      setStrips((prev) => {
-        const existing = prev.find(
-          (s) => s.bleDeviceId === res.bleDeviceId || s.id === res.id,
-        );
-        const others = prev
-          .filter((s) => s.id !== existing?.id && s.id !== res.id)
-          .map((s) => ({ ...s, selected: false }));
-        if (existing) {
-          return [
+      const prevStrips = stripsRef.current;
+      const existing = prevStrips.find(
+        (s) => s.bleDeviceId === res.bleDeviceId || s.id === res.id,
+      );
+      const others = prevStrips
+        .filter((s) => s.id !== existing?.id && s.id !== res.id)
+        .map((s) => ({ ...s, selected: false }));
+      const nextStrips: LedStrip[] = existing
+        ? [
             {
               ...existing,
               connected: true,
@@ -381,10 +385,10 @@ export default function App() {
               characteristicUuid: res.characteristicUuid,
             },
             ...others,
-          ];
-        }
-        return [newStrip, ...others];
-      });
+          ]
+        : [newStrip, ...others];
+      setStrips(nextStrips);
+      saveStripsToStorage(nextStrips);
 
       saveLastStripId(res.id);
       setActiveTab('control');
@@ -1246,8 +1250,10 @@ export default function App() {
     initialPower?: boolean;
     initialBrightness?: number;
     initialColor?: RGB;
+    verified?: boolean;
   }) => {
     const id = `wled-${Date.now()}`;
+    const isVerified = payload.verified !== false;
     const newStrip: LedStrip = {
       id,
       name: payload.name,
@@ -1258,7 +1264,7 @@ export default function App() {
       wifiUrl: payload.baseUrl,
       wifiVersion: payload.version,
       wifiLedCount: payload.ledCount,
-      connected: true,
+      connected: isVerified,
       selected: true,
       power: payload.initialPower ?? true,
       color: payload.initialColor ?? { r: 255, g: 132, b: 48 },
@@ -1267,9 +1273,55 @@ export default function App() {
       speed: 45,
       autoRestoreOnConnect: true,
     };
-    setStrips((prev) => [...prev, newStrip]);
+    const nextStrips = [...stripsRef.current, newStrip];
+    setStrips(nextStrips);
+    saveStripsToStorage(nextStrips);
     saveLastStripId(id);
-    showNotice(t(`Добавлен WLED: ${newStrip.name}`, `Added WLED: ${newStrip.name}`));
+    showNotice(
+      isVerified
+        ? t(`Добавлен WLED: ${newStrip.name}`, `Added WLED: ${newStrip.name}`)
+        : t(
+            `Сохранён WLED: ${newStrip.name} (проверить можно позже)`,
+            `Saved WLED: ${newStrip.name} (test connection later)`,
+          ),
+    );
+  };
+
+  const handleAddManualStrip = (payload: {
+    name: string;
+    room: string;
+    connectionType: LedStrip['connectionType'];
+    protocol: ProtocolId;
+    wifiUrl?: string;
+  }) => {
+    const isWifi = payload.connectionType === 'wifi';
+    const isVirtual = payload.connectionType === 'virtual';
+    const id = `${isWifi ? 'wled' : isVirtual ? 'virt' : 'ble'}-${Date.now()}`;
+    const newStrip: LedStrip = {
+      id,
+      name: payload.name,
+      room: payload.room,
+      protocol: isWifi ? 'lotus' : payload.protocol,
+      connectionType: payload.connectionType,
+      ...(isWifi && payload.wifiUrl ? { wifiProtocol: 'wled' as const, wifiUrl: payload.wifiUrl } : {}),
+      connected: isVirtual,
+      selected: true,
+      power: true,
+      color: { r: 255, g: 132, b: 48 },
+      brightness: 80,
+      effect: 'static',
+      speed: 45,
+      rgbOrder: 'RGB',
+      idealBrightnessMode: payload.protocol === 'ideal-t2' ? 'light' : undefined,
+      magicModeSubtype: 3,
+      magicEffectCode: 0x8a,
+      autoRestoreOnConnect: true,
+    };
+    const nextStrips = [...stripsRef.current, newStrip];
+    setStrips(nextStrips);
+    saveStripsToStorage(nextStrips);
+    saveLastStripId(id);
+    showNotice(t(`Устройство сохранено: ${newStrip.name}`, `Device saved: ${newStrip.name}`));
   };
 
   const handleReconnectStrip = async (strip: LedStrip) => {
@@ -2033,6 +2085,7 @@ export default function App() {
             onToggleKeepAliveActive={setKeepAliveActive}
             onScan={handleScanBle}
             onOpenAddWifi={() => setWifiModalOpen(true)}
+            onOpenAddManual={() => setManualModalOpen(true)}
             onOpenStrip={handleOpenStrip}
             onOpenGroup={handleOpenGroup}
             onOpenRoom={handleOpenRoom}
@@ -2242,6 +2295,15 @@ export default function App() {
             open={wifiModalOpen}
             onClose={() => setWifiModalOpen(false)}
             onAdd={handleAddWledStrip}
+          />
+        </Suspense>
+      )}
+      {manualModalOpen && (
+        <Suspense fallback={null}>
+          <ManualDeviceModal
+            open={manualModalOpen}
+            onClose={() => setManualModalOpen(false)}
+            onAdd={handleAddManualStrip}
           />
         </Suspense>
       )}

@@ -10,7 +10,13 @@ export default defineConfig(() => {
   const appVersion = `${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, '0')}.${String(now.getDate()).padStart(2, '0')}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
   const rawBasePath = (process.env.VITE_BASE_PATH || '/').trim() || '/';
   const basePath = rawBasePath.endsWith('/') ? rawBasePath : `${rawBasePath}/`;
-  const useCredentials = process.env.VITE_DISABLE_USE_CREDENTIALS !== 'true';
+  const isExternalStaticBuild = process.env.GITHUB_ACTIONS === 'true' || Boolean(process.env.VITE_BASE_PATH);
+  const useCredentials =
+    process.env.VITE_DISABLE_USE_CREDENTIALS === 'true'
+      ? false
+      : process.env.VITE_USE_CREDENTIALS === 'true'
+        ? true
+        : !isExternalStaticBuild;
   const pwaDevEnabled = process.env.VITE_PWA_DEV === 'true';
   return {
     base: basePath,
