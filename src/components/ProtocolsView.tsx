@@ -309,7 +309,7 @@ export function ProtocolsView({
           <button
             type="submit"
             disabled={!resolvedTargetId}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-[#080A0F] dark:hover:bg-white disabled:opacity-40 transition-colors"
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-[var(--bg-canvas)] dark:hover:bg-white disabled:opacity-40 transition-colors"
           >
             <Send className="w-4 h-4" />
             <span>{t('Отправить байты', 'Send bytes')}</span>

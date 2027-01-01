@@ -106,7 +106,7 @@ export function ScheduleTimerBlock({
                 onClick={() => toggleDay(w.day)}
                 className={`w-10 h-10 rounded-full text-xs font-semibold transition-all border ${
                   active
-                    ? 'bg-slate-900 border-slate-900 text-white dark:bg-slate-100 dark:border-slate-100 dark:text-[#080A0F]'
+                    ? 'bg-slate-900 border-slate-900 text-white dark:bg-slate-100 dark:border-slate-100 dark:text-slate-950'
                     : 'sh-inset text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
@@ -165,7 +165,7 @@ export function ScheduleTimerBlock({
                       onClick={() => onChange({ ...item, smoothDurationMin: min })}
                       className={`px-2.5 py-1 rounded-lg text-xs font-mono tabular-nums border transition-colors ${
                         item.smoothDurationMin === min
-                          ? 'bg-amber-400 border-amber-400 text-[#080A0F] font-semibold'
+                          ? 'bg-amber-400 border-amber-400 text-slate-950 font-semibold'
                           : 'sh-card text-slate-700 dark:text-slate-300 hover:border-amber-500/40'
                       }`}
                     >
@@ -203,7 +203,7 @@ export function ScheduleTimerBlock({
                     onClick={() => onChange({ ...item, sunriseWarm: false })}
                     className={`px-2.5 py-1 rounded-lg transition-colors ${
                       !item.sunriseWarm
-                        ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-[#080A0F]'
+                        ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950'
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                     }`}
                   >
@@ -214,7 +214,7 @@ export function ScheduleTimerBlock({
                     onClick={() => onChange({ ...item, sunriseWarm: true })}
                     className={`px-2.5 py-1 rounded-lg transition-colors ${
                       item.sunriseWarm
-                        ? 'bg-amber-400 text-[#080A0F]'
+                        ? 'bg-amber-400 text-slate-950'
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                     }`}
                   >
@@ -245,7 +245,7 @@ export function ScheduleTimerBlock({
                     }}
                     className={`px-3 py-1.5 rounded-lg transition-colors ${
                       mode === 'keep'
-                        ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-[#080A0F]'
+                        ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950'
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                     }`}
                   >
@@ -259,7 +259,7 @@ export function ScheduleTimerBlock({
                     }}
                     className={`px-3 py-1.5 rounded-lg transition-colors ${
                       mode === 'custom'
-                        ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-[#080A0F]'
+                        ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950'
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                     }`}
                   >
@@ -357,7 +357,7 @@ export function ScheduleTimerBlock({
                       onClick={() => onChange({ ...item, smoothDurationMin: min })}
                       className={`px-2.5 py-1 rounded-lg text-xs font-mono tabular-nums border transition-colors ${
                         item.smoothDurationMin === min
-                          ? 'bg-sky-500 border-sky-500 text-white dark:bg-sky-400 dark:border-sky-400 dark:text-[#080A0F] font-semibold'
+                          ? 'bg-sky-500 border-sky-500 text-white dark:bg-sky-400 dark:border-sky-400 dark:text-slate-950 font-semibold'
                           : 'sh-card text-slate-700 dark:text-slate-300 hover:border-sky-500/40'
                       }`}
                     >

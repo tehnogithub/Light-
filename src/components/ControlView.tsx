@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -157,6 +157,7 @@ export function ControlView({
   onCancelSleepTimer,
 }: ControlViewProps) {
   const { lang, t } = useLanguage();
+  const [mobileSection, setMobileSection] = useState<'color' | 'effects' | 'settings'>('color');
 
   const offlineSelectedReal = useMemo(
     () => selectedStrips.filter((s) => !isVirtualStrip(s) && !s.connected),
@@ -245,8 +246,8 @@ export function ControlView({
             }
             className={`inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${
               compactMode
-                ? 'border-sky-500/40 bg-sky-500/15 text-sky-800 dark:text-sky-100'
-                : 'sh-card text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                ? 'border-amber-500/45 bg-amber-500/15 text-amber-800 dark:text-amber-200'
+                : 'sh-card text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
             {compactMode ? <Maximize2 className="w-3.5 h-3.5" /> : <Minimize2 className="w-3.5 h-3.5" />}
@@ -344,10 +345,10 @@ export function ControlView({
             <button
               type="button"
               onClick={onToggleSelectAll}
-              className={`px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap ${
+              className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap ${
                 allSelected
-                  ? 'bg-slate-900 border-slate-900 text-white dark:bg-slate-100 dark:border-slate-100 dark:text-[#080A0F]'
-                  : 'sh-card text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-[var(--text-primary)] border-[var(--text-primary)] text-[var(--bg-canvas)]'
+                  : 'sh-card text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               {t(`Все (${strips.length})`, `All (${strips.length})`)}
@@ -357,22 +358,22 @@ export function ControlView({
                 key={strip.id}
                 type="button"
                 onClick={() => onToggleSelectStrip(strip.id)}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap ${
+                className={`inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap ${
                   strip.selected
-                    ? 'bg-slate-900/[0.08] border-slate-900/20 text-slate-900 dark:bg-[#1C2332] dark:border-white/[0.25] dark:text-slate-100'
-                    : 'sh-card text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                    ? 'bg-[var(--bg-surface-elevated)] border-amber-500/45 text-[var(--text-primary)]'
+                    : 'sh-card text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                {strip.selected && <Check className="w-3 h-3" />}
+                {strip.selected && <Check className="w-3 h-3 text-amber-500 dark:text-amber-400" />}
                 <span>{localizeDefaultText(strip.name, lang)}</span>
                 {strip.connectionType === 'wifi' && (
-                  <span className="font-mono text-[10px] text-sky-600 dark:text-sky-300/90">Wi-Fi</span>
+                  <span className="font-mono text-[11px] text-sky-600 dark:text-sky-300/90">Wi-Fi</span>
                 )}
               </button>
             ))}
           </div>
           {rooms.length >= 1 && groupSummary.hasMixedTransports && selectedStrips.length > 1 && (
-            <p className="text-[11px] text-slate-500">
+            <p className="text-[11px] text-[var(--text-muted)]">
               {t(
                 'Смешанная группа: общие команды (питание, цвет, яркость, эффекты, скорость) отправляются на все контроллеры. Спецнастройки показываются только для поддерживающих их лент.',
                 'Mixed group: shared commands (power, color, brightness, effects, speed) are sent to all controllers. Protocol-specific options apply only where supported.',
@@ -382,36 +383,74 @@ export function ControlView({
         </div>
       )}
 
-      {!compactMode && (
-        <div className="rounded-3xl sh-card p-5">
-          <StripVisualizer strips={selectedStrips} />
+      {/* Compact sticky LED visualizer bar right beneath the header */}
+      {!compactMode && selectedStrips.length > 0 && (
+        <div className="sticky top-[56px] md:top-[64px] z-20 -mx-4 px-4 sm:mx-0 sm:px-0 py-2 bg-[var(--bg-canvas)]/90 backdrop-blur-md">
+          <div className="rounded-2xl sh-card px-3.5 py-2.5">
+            <StripVisualizer strips={selectedStrips} compact />
+          </div>
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        <ColorControlCard
-          activeColor={activeColor}
-          activeBrightness={activeBrightness}
-          activeEffect={activeEffect}
-          anySelectedOn={anySelectedOn}
-          hexDraft={hexDraft}
-          favoriteColors={favoriteColors}
-          disabled={disabled}
-          onColorChange={onColorChange}
-          onHexCommit={onHexCommit}
-          onSaveFavoriteColor={onSaveFavoriteColor}
-          onRemoveFavoriteColor={onRemoveFavoriteColor}
-        />
+      {/* Mobile segmented tabs to cut vertical scrolling */}
+      <div
+        role="tablist"
+        aria-label={t('Разделы пульта', 'Control sections')}
+        className="lg:hidden sh-inset grid grid-cols-3 gap-1 rounded-2xl p-1"
+      >
+        {([
+          { id: 'color', label: t('Цвет', 'Color') },
+          { id: 'effects', label: t('Эффекты', 'Effects') },
+          { id: 'settings', label: t('Настройки', 'Settings') },
+        ] as const).map((tab) => {
+          const isActive = mobileSection === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => setMobileSection(tab.id)}
+              className={`min-h-[42px] rounded-xl text-xs font-semibold transition-colors ${
+                isActive
+                  ? 'bg-amber-500 text-slate-950 dark:bg-amber-400 shadow-sm'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
 
-        <div className="lg:col-span-6 flex flex-col gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        <div className={`lg:col-span-6 ${mobileSection === 'color' ? 'block' : 'hidden lg:block'}`}>
+          <ColorControlCard
+            activeColor={activeColor}
+            activeBrightness={activeBrightness}
+            activeEffect={activeEffect}
+            anySelectedOn={anySelectedOn}
+            hexDraft={hexDraft}
+            favoriteColors={favoriteColors}
+            disabled={disabled}
+            onColorChange={onColorChange}
+            onTogglePower={() => onMasterPower(!anySelectedOn)}
+            onHexCommit={onHexCommit}
+            onSaveFavoriteColor={onSaveFavoriteColor}
+            onRemoveFavoriteColor={onRemoveFavoriteColor}
+          />
+        </div>
+
+        <div className={`lg:col-span-6 flex flex-col gap-6 ${mobileSection !== 'color' ? 'flex' : 'hidden lg:flex'}`}>
           <div className="rounded-3xl sh-card p-5 sm:p-6 space-y-6">
-            <div className="space-y-3">
+            {/* Brightness & intensity (visible in Effects on mobile + always on desktop) */}
+            <div className={`space-y-3 ${mobileSection === 'settings' ? 'hidden lg:block' : 'block'}`}>
               <div className="flex items-center justify-between text-sm">
-                <label htmlFor="brightness-range" className="inline-flex items-center gap-2 font-semibold text-slate-900 dark:text-slate-100">
-                  <Sun className="w-4 h-4 text-slate-500 dark:text-slate-400" />
+                <label htmlFor="brightness-range" className="inline-flex items-center gap-2 font-semibold text-[var(--text-primary)]">
+                  <Sun className="w-4 h-4 text-[var(--text-secondary)]" />
                   <span>{t('Интенсивность (яркость)', 'Color intensity')}</span>
                 </label>
-                <span className="font-mono text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                <span className="font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">
                   {activeBrightness}%
                 </span>
               </div>
@@ -437,10 +476,10 @@ export function ControlView({
                       type="button"
                       disabled={disabled}
                       onClick={() => onBrightnessChange(val)}
-                      className={`py-2 rounded-xl text-xs font-mono tabular-nums border transition-colors disabled:opacity-40 ${
+                      className={`min-h-[40px] py-2 rounded-xl text-xs font-mono tabular-nums border transition-colors disabled:opacity-40 ${
                         isActive
-                          ? 'bg-slate-900 border-slate-900 text-white dark:bg-slate-100 dark:border-slate-100 dark:text-[#080A0F] font-semibold'
-                          : 'sh-inset text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                          ? 'bg-amber-500 border-amber-500 text-slate-950 dark:bg-amber-400 dark:border-amber-400 font-semibold'
+                          : 'sh-inset text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                       }`}
                     >
                       {val}%
@@ -450,9 +489,112 @@ export function ControlView({
               </div>
             </div>
 
-            <div className="space-y-3 pt-4 border-t border-slate-900/[0.06] dark:border-white/[0.06]">
+            {/* Effects & speed (visible in Effects on mobile + always on desktop) */}
+            <div className={`space-y-6 ${mobileSection === 'settings' ? 'hidden lg:block' : 'block'}`}>
+              <div className="space-y-3 pt-4 border-t border-[var(--border-hairline)] lg:border-t">
+                <div className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
+                  <Sparkles className="w-4 h-4 text-[var(--text-secondary)]" />
+                  <span>{t('Режимы свечения', 'Effects')}</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {EFFECT_LIST.map((eff) => {
+                    const isActive = activeEffect === eff.id;
+                    const label = lang === 'en' ? EFFECT_LABELS[eff.id].en : EFFECT_LABELS[eff.id].ru;
+                    return (
+                      <button
+                        key={eff.id}
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => onEffectChange(eff.id)}
+                        className={`min-h-[44px] px-3 py-2.5 rounded-xl text-xs font-medium border transition-all whitespace-nowrap disabled:opacity-40 ${
+                          isActive
+                            ? 'bg-amber-500 border-amber-500 text-slate-950 dark:bg-amber-400 dark:border-amber-400 font-semibold'
+                            : 'sh-inset text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-3 pt-4 border-t border-[var(--border-hairline)]">
+                <div className="flex items-center justify-between text-sm">
+                  <label htmlFor="speed-range" className="inline-flex items-center gap-2 font-semibold text-[var(--text-primary)]">
+                    <Gauge className="w-4 h-4 text-[var(--text-secondary)]" />
+                    <span>{t('Скорость эффекта', 'Effect speed')}</span>
+                  </label>
+                  <span className="font-mono text-sm tabular-nums text-[var(--text-secondary)]">
+                    {activeSpeed}%
+                  </span>
+                </div>
+                <input
+                  id="speed-range"
+                  type="range"
+                  min={1}
+                  max={100}
+                  value={activeSpeed}
+                  disabled={disabled || activeEffect === 'static'}
+                  onChange={(e) => onSpeedChange(Number(e.target.value))}
+                  className="studio-slider w-full disabled:opacity-35"
+                  style={{
+                    background: `linear-gradient(90deg, var(--accent-warm) ${activeSpeed}%, var(--slider-track) ${activeSpeed}%)`,
+                  }}
+                />
+                {activeEffect === 'spectrum-flow' && (
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    {t(
+                      'Плавный перелив всех цветов спектра с сохранением вашей яркости (работает, пока открыта вкладка или приложение).',
+                      'Smooth full-spectrum transition preserving your exact brightness (runs while the app is open).',
+                    )}
+                  </p>
+                )}
+
+                {activeEffect === 'rainbow-wave' && supportsProtocolCodes && (
+                  <RainbowWavePanel
+                    selectedStrips={selectedStrips}
+                    activeRainbowDirection={activeRainbowDirection}
+                    activeRainbowMultCode={activeRainbowMultCode}
+                    activeIdealMultMode={activeIdealMultMode}
+                    activeMagicSubtype={activeMagicSubtype}
+                    activeMagicEffectCode={activeMagicEffectCode}
+                    hasSelectedIdealT2={hasSelectedIdealT2}
+                    hasSelectedMagic={hasSelectedMagic}
+                    hasRainbowDirectionSupport={hasRainbowDirectionSupport}
+                    effectBookmarks={effectBookmarks}
+                    onRainbowDirectionChange={onRainbowDirectionChange}
+                    onRainbowMultCodeChange={onRainbowMultCodeChange}
+                    onRainbowFormatChange={onRainbowFormatChange}
+                    onMagicSubtypeChange={onMagicSubtypeChange}
+                    onMagicEffectCodeChange={onMagicEffectCodeChange}
+                    onSaveBookmark={onSaveBookmark}
+                    onRenameBookmark={onRenameBookmark}
+                    onApplyBookmark={onApplyBookmark}
+                    onDeleteBookmark={onDeleteBookmark}
+                    onOpenQrSync={onOpenQrSync}
+                    onExportPresets={onExportPresets}
+                    onImportPresets={onImportPresets}
+                    onExportBackup={onExportBackup}
+                    onImportBackup={onImportBackup}
+                  />
+                )}
+
+                {activeEffect === 'rainbow-wave' && !supportsProtocolCodes && !disabled && (
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    {t(
+                      'Для выбранного контроллера отправляется встроенный режим «Радуга» (выбор направления и кодов поддерживается только на Lotus / Magic / Ideal T2).',
+                      'Sends the built-in Rainbow effect for this controller (direction & code tuning are only supported on Lotus / Magic / Ideal T2).',
+                    )}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* Settings block (fade duration) — visible in Settings on mobile + always on desktop */}
+            <div className={`space-y-3 pt-4 border-t border-[var(--border-hairline)] lg:border-t ${mobileSection === 'effects' ? 'hidden lg:block' : 'block'}`}>
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="text-slate-500 dark:text-slate-400">{t('Плавность смены цвета', 'Color fade duration')}</span>
+                <span className="text-[var(--text-secondary)]">{t('Плавность смены цвета', 'Color fade duration')}</span>
                 <div className="inline-flex rounded-xl sh-inset p-0.5 font-mono text-[11px]">
                   {([
                     [0, t('Сразу', 'Off')],
@@ -464,10 +606,10 @@ export function ControlView({
                       key={ms}
                       type="button"
                       onClick={() => onSmoothTransitionChange(ms)}
-                      className={`px-2.5 py-1 rounded-lg transition-colors ${
+                      className={`min-h-[34px] px-2.5 py-1 rounded-lg transition-colors ${
                         smoothTransitionMs === ms
-                          ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-[#080A0F] font-semibold'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                          ? 'bg-amber-500 text-slate-950 dark:bg-amber-400 font-semibold'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                       }`}
                     >
                       {label}
@@ -476,118 +618,23 @@ export function ControlView({
                 </div>
               </div>
             </div>
-
-            <div className="space-y-3 pt-4 border-t border-slate-900/[0.06] dark:border-white/[0.06]">
-              <div className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
-                <Sparkles className="w-4 h-4 text-slate-500 dark:text-slate-400" />
-                <span>{t('Режимы свечения', 'Effects')}</span>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {EFFECT_LIST.map((eff) => {
-                  const isActive = activeEffect === eff.id;
-                  const label = lang === 'en' ? EFFECT_LABELS[eff.id].en : EFFECT_LABELS[eff.id].ru;
-                  return (
-                    <button
-                      key={eff.id}
-                      type="button"
-                      disabled={disabled}
-                      onClick={() => onEffectChange(eff.id)}
-                      className={`min-h-[42px] px-3 py-2.5 rounded-xl text-xs font-medium border transition-all whitespace-nowrap disabled:opacity-40 ${
-                        isActive
-                          ? 'bg-slate-900 border-slate-900 text-white dark:bg-slate-100 dark:border-slate-100 dark:text-[#080A0F] font-semibold'
-                          : 'sh-inset text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="space-y-3 pt-4 border-t border-slate-900/[0.06] dark:border-white/[0.06]">
-              <div className="flex items-center justify-between text-sm">
-                <label htmlFor="speed-range" className="inline-flex items-center gap-2 font-semibold text-slate-900 dark:text-slate-100">
-                  <Gauge className="w-4 h-4 text-slate-500 dark:text-slate-400" />
-                  <span>{t('Скорость эффекта', 'Effect speed')}</span>
-                </label>
-                <span className="font-mono text-sm tabular-nums text-slate-700 dark:text-slate-300">
-                  {activeSpeed}%
-                </span>
-              </div>
-              <input
-                id="speed-range"
-                type="range"
-                min={1}
-                max={100}
-                value={activeSpeed}
-                disabled={disabled || activeEffect === 'static'}
-                onChange={(e) => onSpeedChange(Number(e.target.value))}
-                className="studio-slider w-full disabled:opacity-35"
-                style={{
-                  background: `linear-gradient(90deg, #94A3B8 ${activeSpeed}%, var(--slider-track) ${activeSpeed}%)`,
-                }}
-              />
-              {activeEffect === 'spectrum-flow' && (
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {t(
-                    'Плавный перелив всех цветов спектра с сохранением вашей яркости (работает, пока открыта вкладка или приложение).',
-                    'Smooth full-spectrum transition preserving your exact brightness (runs while the app is open).',
-                  )}
-                </p>
-              )}
-
-              {activeEffect === 'rainbow-wave' && supportsProtocolCodes && (
-                <RainbowWavePanel
-                  selectedStrips={selectedStrips}
-                  activeRainbowDirection={activeRainbowDirection}
-                  activeRainbowMultCode={activeRainbowMultCode}
-                  activeIdealMultMode={activeIdealMultMode}
-                  activeMagicSubtype={activeMagicSubtype}
-                  activeMagicEffectCode={activeMagicEffectCode}
-                  hasSelectedIdealT2={hasSelectedIdealT2}
-                  hasSelectedMagic={hasSelectedMagic}
-                  hasRainbowDirectionSupport={hasRainbowDirectionSupport}
-                  effectBookmarks={effectBookmarks}
-                  onRainbowDirectionChange={onRainbowDirectionChange}
-                  onRainbowMultCodeChange={onRainbowMultCodeChange}
-                  onRainbowFormatChange={onRainbowFormatChange}
-                  onMagicSubtypeChange={onMagicSubtypeChange}
-                  onMagicEffectCodeChange={onMagicEffectCodeChange}
-                  onSaveBookmark={onSaveBookmark}
-                  onRenameBookmark={onRenameBookmark}
-                  onApplyBookmark={onApplyBookmark}
-                  onDeleteBookmark={onDeleteBookmark}
-                  onOpenQrSync={onOpenQrSync}
-                  onExportPresets={onExportPresets}
-                  onImportPresets={onImportPresets}
-                  onExportBackup={onExportBackup}
-                  onImportBackup={onImportBackup}
-                />
-              )}
-
-              {activeEffect === 'rainbow-wave' && !supportsProtocolCodes && !disabled && (
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {t(
-                    'Для выбранного контроллера отправляется встроенный режим «Радуга» (выбор направления и кодов поддерживается только на Lotus / Magic / Ideal T2).',
-                    'Sends the built-in Rainbow effect for this controller (direction & code tuning are only supported on Lotus / Magic / Ideal T2).',
-                  )}
-                </p>
-              )}
-            </div>
           </div>
 
-          <QuickSleepTimerStrip
-            sleepTimer={sleepTimer}
-            remainingSeconds={remainingSeconds}
-            selectedStripIds={selectedStrips.map((s) => s.id)}
-            onStartSleepTimer={onStartSleepTimer}
-            onCancelSleepTimer={onCancelSleepTimer}
-            onNavigateSchedules={() => onNavigate('schedules')}
-          />
+          <div className={mobileSection === 'effects' ? 'hidden lg:block' : 'block'}>
+            <QuickSleepTimerStrip
+              sleepTimer={sleepTimer}
+              remainingSeconds={remainingSeconds}
+              selectedStripIds={selectedStrips.map((s) => s.id)}
+              onStartSleepTimer={onStartSleepTimer}
+              onCancelSleepTimer={onCancelSleepTimer}
+              onNavigateSchedules={() => onNavigate('schedules')}
+            />
+          </div>
 
           {!compactMode && (
-            <ControlPacketPreview items={liveTranslationPreview} onNavigate={onNavigate} />
+            <div className={mobileSection === 'effects' ? 'hidden lg:block' : 'block'}>
+              <ControlPacketPreview items={liveTranslationPreview} onNavigate={onNavigate} />
+            </div>
           )}
         </div>
       </div>

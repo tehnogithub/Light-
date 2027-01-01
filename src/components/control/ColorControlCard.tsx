@@ -15,6 +15,7 @@ interface ColorControlCardProps {
   favoriteColors: RGB[];
   disabled: boolean;
   onColorChange: (rgb: RGB) => void;
+  onTogglePower?: () => void;
   onHexCommit: (value: string) => void;
   onSaveFavoriteColor: () => void;
   onRemoveFavoriteColor: (idx: number) => void;
@@ -29,6 +30,7 @@ export function ColorControlCard({
   favoriteColors,
   disabled,
   onColorChange,
+  onTogglePower,
   onHexCommit,
   onSaveFavoriteColor,
   onRemoveFavoriteColor,
@@ -80,7 +82,9 @@ export function ColorControlCard({
           color={activeColor}
           brightness={activeBrightness}
           power={anySelectedOn}
+          disabled={disabled}
           onChange={onColorChange}
+          onTogglePower={onTogglePower}
           size={268}
         />
       </div>
@@ -139,9 +143,9 @@ export function ColorControlCard({
                   aria-label={label}
                   disabled={disabled}
                   onClick={() => onColorChange(swatch.rgb)}
-                  className={`aspect-square rounded-full transition-transform hover:scale-110 active:scale-95 border border-black/10 dark:border-white/10 ${
+                  className={`aspect-square rounded-full transition-transform hover:scale-110 active:scale-95 border border-black/10 dark:border-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/80 ${
                     isActive
-                      ? 'ring-2 ring-slate-900 dark:ring-white ring-offset-2 ring-offset-white dark:ring-offset-[#12151D]'
+                      ? 'ring-2 ring-amber-500 dark:ring-amber-400 ring-offset-2 ring-offset-[var(--bg-surface)]'
                       : ''
                   }`}
                   style={{
@@ -173,7 +177,7 @@ export function ColorControlCard({
                 <div className="text-[11px] font-medium text-slate-800 dark:text-slate-200 truncate">
                   {label}
                 </div>
-                <div className="text-[10px] font-mono tabular-nums text-slate-500">
+                <div className="text-[11px] font-mono tabular-nums text-[var(--text-muted)]">
                   {wp.kelvin}
                 </div>
               </button>
@@ -181,22 +185,22 @@ export function ColorControlCard({
           })}
         </div>
 
-        <div className="pt-3 border-t border-slate-900/[0.06] dark:border-white/[0.06] space-y-2.5">
+        <div className="pt-3 border-t border-[var(--border-hairline)] space-y-2.5">
           <div className="flex items-center justify-between text-xs">
-            <span className="text-slate-500 dark:text-slate-400">
+            <span className="text-[var(--text-secondary)]">
               {t('Избранные цвета', 'Favorite colors')}
             </span>
             <button
               type="button"
               onClick={onSaveFavoriteColor}
-              className="inline-flex items-center gap-1 font-medium text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
+              className="inline-flex items-center gap-1 min-h-[32px] font-medium text-amber-600 dark:text-amber-400 hover:opacity-80 transition-opacity"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>{t('Сохранить', 'Save')}</span>
             </button>
           </div>
           {favoriteColors.length > 0 && (
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-3">
               {favoriteColors.map((fav, idx) => (
                 <div key={`${fav.r}-${fav.g}-${fav.b}-${idx}`} className="relative group">
                   <button
@@ -206,16 +210,16 @@ export function ColorControlCard({
                       `Применить избранный цвет RGB(${fav.r}, ${fav.g}, ${fav.b})`,
                       `Apply favorite RGB(${fav.r}, ${fav.g}, ${fav.b})`,
                     )}
-                    className="w-8 h-8 rounded-full border border-black/10 dark:border-white/20 hover:scale-110 transition-transform"
+                    className="w-10 h-10 rounded-full border border-black/10 dark:border-white/20 hover:scale-105 active:scale-95 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/80"
                     style={{ backgroundColor: rgbCss(fav) }}
                   />
                   <button
                     type="button"
                     onClick={() => onRemoveFavoriteColor(idx)}
                     aria-label={t('Удалить из избранного', 'Remove favorite')}
-                    className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-white dark:bg-[#080A0F] border border-slate-900/20 dark:border-white/25 text-slate-700 dark:text-slate-200 hidden group-hover:flex items-center justify-center"
+                    className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-strong)] text-[var(--text-primary)] shadow-sm flex sm:hidden sm:group-hover:flex focus-visible:flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/80"
                   >
-                    <X className="w-2.5 h-2.5" />
+                    <X className="w-3 h-3" />
                   </button>
                 </div>
               ))}

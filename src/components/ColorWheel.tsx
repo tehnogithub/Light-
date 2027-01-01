@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useRef } from 'react';
+import { Power } from 'lucide-react';
 import type { RGB } from '../types';
 import { clamp, hsvToRgb, rgbCss, rgbToHex, rgbToHsv } from '../utils/color';
 import { useLanguage } from '../i18n';
@@ -7,7 +8,9 @@ interface ColorWheelProps {
   color: RGB;
   brightness: number;
   power: boolean;
+  disabled?: boolean;
   onChange: (rgb: RGB) => void;
+  onTogglePower?: () => void;
   size?: number;
 }
 
@@ -18,7 +21,9 @@ export const ColorWheel = memo(function ColorWheel({
   color,
   brightness,
   power,
+  disabled = false,
   onChange,
+  onTogglePower,
   size = 268,
 }: ColorWheelProps) {
   const { t } = useLanguage();
@@ -148,13 +153,13 @@ export const ColorWheel = memo(function ColorWheel({
       className="relative select-none touch-none mx-auto flex items-center justify-center"
       style={{ width: size, height: size, maxWidth: '100%' }}
     >
-      {/* Subtle outer ambient halo */}
+      {/* Lightweight radial ambient halo (no CSS filter blur) */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-1 rounded-full blur-2xl transition-opacity duration-200 will-change-[opacity]"
+        className="pointer-events-none absolute -inset-3 rounded-full transition-opacity duration-200 will-change-[opacity]"
         style={{
-          background: `radial-gradient(circle, ${rgbCss(color, 0.72)} 0%, transparent 72%)`,
-          opacity: power ? 0.16 + (brightness / 100) * 0.28 : 0.04,
+          background: `radial-gradient(circle, ${rgbCss(color, 0.32)} 0%, ${rgbCss(color, 0.1)} 48%, transparent 72%)`,
+          opacity: power ? 0.5 + (brightness / 100) * 0.5 : 0.12,
         }}
       />
 
@@ -165,7 +170,7 @@ export const ColorWheel = memo(function ColorWheel({
         aria-label={t('Цветовое кольцо для выбора оттенка LED-ленты', 'Color ring to pick LED strip hue')}
         aria-valuetext={`${hexValue}, RGB ${color.r}, ${color.g}, ${color.b}`}
         style={{ width: size, height: size, opacity: ringOpacity }}
-        className="relative block rounded-full cursor-crosshair transition-opacity duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 focus-visible:ring-offset-4 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#12151D]"
+        className="relative block rounded-full cursor-crosshair transition-opacity duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/80 focus-visible:ring-offset-4 focus-visible:ring-offset-[var(--bg-surface)]"
         onPointerDown={(e) => {
           draggingRef.current = true;
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -202,15 +207,14 @@ export const ColorWheel = memo(function ColorWheel({
         }}
       />
 
-      {/* Matte center hub with subtle dial ticks */}
+      {/* Matte center hub with subtle dial ticks + tactile power toggle & brightness % */}
       <div
-        aria-hidden="true"
-        className="pointer-events-none absolute rounded-full bg-white dark:bg-[#10131B] border border-slate-900/[0.08] dark:border-white/[0.08] shadow-[inset_0_2px_12px_rgba(15,23,42,0.06)] dark:shadow-[inset_0_4px_18px_rgba(0,0,0,0.65)] flex flex-col items-center justify-center gap-1.5"
+        className="absolute rounded-full bg-[var(--bg-surface-inset)] border border-[var(--border-hairline)] shadow-[inset_0_2px_12px_rgba(15,23,42,0.06)] dark:shadow-[inset_0_4px_18px_rgba(0,0,0,0.55)] flex flex-col items-center justify-center gap-1.5"
         style={{ width: hubSize, height: hubSize }}
       >
         <svg
           viewBox="0 0 120 120"
-          className="absolute inset-0 w-full h-full text-slate-900/15 dark:text-white/20"
+          className="pointer-events-none absolute inset-0 w-full h-full text-slate-900/15 dark:text-white/20"
           aria-hidden="true"
         >
           {ticks.map((deg) => (
@@ -228,17 +232,44 @@ export const ColorWheel = memo(function ColorWheel({
           ))}
         </svg>
 
-        <span
-          className="relative w-7 h-7 rounded-full border border-black/10 dark:border-white/20 transition-colors"
-          style={{
-            backgroundColor: rgbCss(color),
-            boxShadow: power ? `0 0 18px ${rgbCss(color, 0.65)}` : 'none',
-          }}
-        />
-        <span className="relative text-[11px] font-medium text-slate-500 dark:text-slate-400">
-          {t('Выбор цвета', 'Select color')}
+        {onTogglePower ? (
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={onTogglePower}
+            aria-label={power ? t('Выключить свет', 'Turn off light') : t('Включить свет', 'Turn on light')}
+            className={`relative w-12 h-12 rounded-full flex items-center justify-center border transition-all active:scale-95 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/80 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface-inset)] ${
+              power
+                ? 'bg-[var(--text-primary)] border-transparent text-[var(--bg-canvas)]'
+                : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            }`}
+            style={
+              power
+                ? {
+                    boxShadow: `0 0 22px ${rgbCss(color, 0.5)}`,
+                  }
+                : undefined
+            }
+          >
+            <Power
+              className="w-5 h-5"
+              style={power ? { color: rgbCss(color) } : undefined}
+            />
+          </button>
+        ) : (
+          <span
+            className="relative w-8 h-8 rounded-full border border-black/10 dark:border-white/20 transition-colors"
+            style={{
+              backgroundColor: rgbCss(color),
+              boxShadow: power ? `0 0 18px ${rgbCss(color, 0.65)}` : 'none',
+            }}
+          />
+        )}
+
+        <span className="relative text-sm font-bold tabular-nums text-[var(--text-primary)] leading-none mt-0.5">
+          {power ? `${brightness}%` : t('Выкл', 'Off')}
         </span>
-        <span className="relative font-mono text-xs font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+        <span className="relative font-mono text-[11px] font-medium text-[var(--text-muted)] tabular-nums">
           {hexValue}
         </span>
       </div>

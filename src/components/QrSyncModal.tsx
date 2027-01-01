@@ -333,7 +333,7 @@ export function QrSyncModal({
       <div className="sh-card w-full max-w-md rounded-3xl p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-2">
-            <QrCode className="w-5 h-5 text-sky-600 dark:text-sky-400" />
+            <QrCode className="w-5 h-5 text-amber-600 dark:text-amber-400" />
             <h2 id="qr-sync-title" className="text-lg font-semibold text-slate-900 dark:text-slate-100">
               {t('Перенос настроек по QR', 'QR settings transfer')}
             </h2>
@@ -354,8 +354,8 @@ export function QrSyncModal({
             onClick={() => setTab('share')}
             className={`py-2 rounded-xl text-xs font-semibold transition-colors ${
               tab === 'share'
-                ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-[#0B0D12]'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                ? 'bg-[var(--text-primary)] text-[var(--bg-canvas)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
             {t('Показать QR', 'Show QR')}
@@ -365,8 +365,8 @@ export function QrSyncModal({
             onClick={() => setTab('scan')}
             className={`py-2 rounded-xl text-xs font-semibold transition-colors ${
               tab === 'scan'
-                ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-[#0B0D12]'
-                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                ? 'bg-[var(--text-primary)] text-[var(--bg-canvas)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
             {t('Принять со второго', 'Receive / Scan')}
@@ -388,7 +388,7 @@ export function QrSyncModal({
                   type="checkbox"
                   checked={includeSchedules}
                   onChange={(e) => setIncludeSchedules(e.target.checked)}
-                  className="rounded border-slate-400 dark:border-white/25 bg-white dark:bg-[#0B0D12] accent-amber-500 dark:accent-slate-100 w-3.5 h-3.5"
+                  className="rounded border-[var(--border-strong)] bg-[var(--bg-surface-inset)] accent-amber-500 w-3.5 h-3.5"
                 />
                 <span>
                   {t(
@@ -451,7 +451,7 @@ export function QrSyncModal({
               <button
                 type="button"
                 onClick={() => void startCamera()}
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-[#0B0D12] dark:hover:bg-white transition-colors"
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-xs font-semibold bg-[var(--text-primary)] text-[var(--bg-canvas)] hover:opacity-90 transition-opacity"
               >
                 <Camera className="w-4 h-4" />
                 <span>{t('Открыть камеру и сканировать QR', 'Open camera to scan QR')}</span>
@@ -467,13 +467,13 @@ export function QrSyncModal({
                 value={pasteCode}
                 onChange={(e) => setPasteCode(e.target.value)}
                 placeholder="SP1:... / SP1Z:..."
-                className="w-full rounded-xl border border-slate-900/12 bg-slate-100/80 dark:border-white/[0.1] dark:bg-[#0B0D12] px-3 py-2 font-mono text-[11px] text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:border-amber-500/50 dark:focus:border-white/30 focus:outline-none"
+                className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-inset)] px-3 py-2 font-mono text-[11px] text-[var(--text-primary)] placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:border-amber-500/60 focus:outline-none"
               />
               <button
                 type="button"
                 disabled={!pasteCode.trim()}
                 onClick={() => void handleDecoded(pasteCode)}
-                className="w-full py-2 rounded-xl text-xs font-semibold bg-sky-500/15 text-sky-800 border border-sky-500/30 hover:bg-sky-500/25 dark:bg-sky-500/20 dark:text-sky-100 dark:border-sky-400/30 dark:hover:bg-sky-500/30 disabled:opacity-40 transition-colors"
+                className="w-full py-2 rounded-xl text-xs font-semibold bg-amber-500/15 text-amber-800 border border-amber-500/35 hover:bg-amber-500/25 dark:bg-amber-500/20 dark:text-amber-200 dark:border-amber-400/35 dark:hover:bg-amber-500/30 disabled:opacity-40 transition-colors"
               >
                 {t('Применить код', 'Import code')}
               </button>

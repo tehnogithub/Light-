@@ -132,7 +132,7 @@ export function SceneEditorPanel({
             onChange={(e) => onNameChange(e.target.value)}
             placeholder={t('Например: Вечерний кинозал', 'e.g., Movie night')}
             maxLength={40}
-            className="w-full rounded-xl border border-slate-900/12 dark:border-white/[0.12] bg-slate-100/80 dark:bg-[#0D1017] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-amber-500/50 dark:focus:border-white/30"
+            className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-inset)] px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-amber-500/60"
           />
         </label>
 
@@ -146,7 +146,7 @@ export function SceneEditorPanel({
             onChange={(e) => onDescChange(e.target.value)}
             placeholder={t('Короткая заметка о настроении', 'Short mood note')}
             maxLength={80}
-            className="w-full rounded-xl border border-slate-900/12 dark:border-white/[0.12] bg-slate-100/80 dark:bg-[#0D1017] px-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-amber-500/50 dark:focus:border-white/30"
+            className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-inset)] px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-amber-500/60"
           />
         </label>
       </div>
@@ -157,7 +157,7 @@ export function SceneEditorPanel({
           <button
             type="button"
             onClick={onCopyFromCurrentStrip}
-            className="text-xs text-amber-600 hover:text-amber-700 dark:text-sky-300 dark:hover:text-sky-200 underline underline-offset-2"
+            className="text-xs text-amber-600 hover:text-amber-700 dark:text-amber-300 dark:hover:text-amber-200 underline underline-offset-2"
           >
             {t('Взять с текущей ленты', 'Copy from active strip')}
           </button>
@@ -170,8 +170,8 @@ export function SceneEditorPanel({
               onClick={() => onEffectChange(eff)}
               className={`px-2.5 py-2 rounded-xl text-xs font-medium border transition-colors ${
                 draftEffect === eff
-                  ? 'border-slate-900 bg-slate-900 text-white dark:border-white/30 dark:bg-white/[0.14] dark:text-white'
-                  : 'border-slate-900/10 bg-slate-100/70 text-slate-600 hover:text-slate-900 dark:border-white/[0.08] dark:bg-[#0D1017] dark:text-slate-400 dark:hover:text-slate-200'
+                  ? 'border-[var(--text-primary)] bg-[var(--text-primary)] text-[var(--bg-canvas)]'
+                  : 'border-[var(--border-hairline)] bg-[var(--bg-surface-inset)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               {lang === 'en' ? EFFECT_LABELS[eff].en : EFFECT_LABELS[eff].ru}
@@ -194,7 +194,7 @@ export function SceneEditorPanel({
             value={draftHex}
             onChange={(e) => onHexChange(e.target.value)}
             maxLength={7}
-            className="w-24 rounded-xl border border-slate-900/12 dark:border-white/[0.12] bg-slate-100/80 dark:bg-[#0D1017] px-2.5 py-2 text-xs font-mono text-slate-900 dark:text-slate-200 focus:outline-none focus:border-amber-500/50 dark:focus:border-white/30"
+            className="w-24 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-inset)] px-2.5 py-2 text-xs font-mono text-[var(--text-primary)] focus:outline-none focus:border-amber-500/60"
           />
         </div>
         <div className="flex flex-wrap gap-1.5">
@@ -259,8 +259,8 @@ export function SceneEditorPanel({
               onClick={() => onDirectionChange(dir)}
               className={`px-3 py-1.5 rounded-xl text-xs border transition-colors ${
                 draftDirection === dir
-                  ? 'border-slate-900 bg-slate-900 text-white dark:border-white/30 dark:bg-white/[0.12] dark:text-white'
-                  : 'border-slate-900/10 bg-slate-100/70 text-slate-600 dark:border-white/[0.08] dark:bg-[#0D1017] dark:text-slate-400'
+                  ? 'border-[var(--text-primary)] bg-[var(--text-primary)] text-[var(--bg-canvas)]'
+                  : 'border-[var(--border-hairline)] bg-[var(--bg-surface-inset)] text-[var(--text-secondary)]'
               }`}
             >
               {dir === 'ltr' ? t('Слева → направо', 'Left → Right') : t('Справа → налево', 'Right → Left')}
@@ -282,7 +282,7 @@ export function SceneEditorPanel({
         <button
           type="button"
           onClick={onSave}
-          className="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-[#0B0D12] dark:hover:bg-white"
+          className="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[var(--text-primary)] text-[var(--bg-canvas)] hover:opacity-90 transition-opacity"
         >
           {editingSceneId ? t('Сохранить изменения', 'Save changes') : t('Сохранить сцену', 'Save scene')}
         </button>

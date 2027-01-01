@@ -166,7 +166,7 @@ export function CountdownTools({
                 onClick={() => setSunriseWarmPreset(true)}
                 className={`px-2.5 py-1 rounded-lg transition-colors ${
                   sunriseWarmPreset
-                    ? 'bg-amber-400 text-[#080A0F]'
+                    ? 'bg-amber-400 text-slate-950'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >
@@ -177,7 +177,7 @@ export function CountdownTools({
                 onClick={() => setSunriseWarmPreset(false)}
                 className={`px-2.5 py-1 rounded-lg transition-colors ${
                   !sunriseWarmPreset
-                    ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-[#080A0F]'
+                    ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-950'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
                 }`}
               >

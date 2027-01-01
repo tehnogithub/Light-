@@ -142,7 +142,7 @@ export function DeviceSettingsModal({
               value={strip.name}
               onChange={(e) => onRename(strip.id, e.target.value)}
               placeholder={t('Например, Потолок', 'e.g. Ceiling')}
-              className="w-full rounded-xl border border-slate-900/12 dark:border-white/[0.1] bg-slate-100/80 dark:bg-[#0B0D12] px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:border-amber-500/50 dark:focus:border-white/30 focus:outline-none"
+              className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-inset)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:border-amber-500/60 focus:outline-none"
             />
           </label>
 
@@ -155,7 +155,7 @@ export function DeviceSettingsModal({
               value={strip.room}
               onChange={(e) => onUpdateRoom(strip.id, e.target.value)}
               placeholder={t('Например, Спальня', 'e.g. Bedroom')}
-              className="w-full rounded-xl border border-slate-900/12 dark:border-white/[0.1] bg-slate-100/80 dark:bg-[#0B0D12] px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:border-amber-500/50 dark:focus:border-white/30 focus:outline-none"
+              className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-inset)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:border-amber-500/60 focus:outline-none"
             />
           </label>
 
@@ -170,7 +170,7 @@ export function DeviceSettingsModal({
               <select
                 value={strip.protocol}
                 onChange={(e) => onUpdateProtocol(strip.id, e.target.value as ProtocolId)}
-                className="w-full rounded-xl border border-slate-900/12 dark:border-white/[0.1] bg-slate-100/80 dark:bg-[#0B0D12] px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:border-amber-500/50 dark:focus:border-white/30 focus:outline-none"
+                className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-inset)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] focus:border-amber-500/60 focus:outline-none"
               >
                 {ALL_PROTOCOL_IDS.map((pid) => (
                   <option key={pid} value={pid}>
@@ -191,7 +191,7 @@ export function DeviceSettingsModal({
                 <select
                   value={currentOrder}
                   onChange={(e) => onUpdateRgbOrder(strip.id, e.target.value as RgbOrder)}
-                  className="w-full rounded-xl border border-slate-900/12 dark:border-white/[0.1] bg-white dark:bg-[#0B0D12] px-3 py-2 font-mono text-xs text-slate-900 dark:text-slate-100 focus:border-amber-500/50 dark:focus:border-white/30 focus:outline-none"
+                  className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] focus:border-amber-500/60 focus:outline-none"
                 >
                   {RGB_ORDERS.map((order) => (
                     <option key={order} value={order}>
@@ -254,7 +254,7 @@ export function DeviceSettingsModal({
                   <span>
                     {t('Калибровка баланса белого', 'White balance calibration')}
                     {isCustomWb && (
-                      <span className="ml-2 font-mono text-[10px] text-sky-600 dark:text-sky-300">
+                      <span className="ml-2 font-mono text-[11px] text-amber-600 dark:text-amber-300">
                         {Math.round(wb.r * 100)}/{Math.round(wb.g * 100)}/{Math.round(wb.b * 100)}%
                       </span>
                     )}
@@ -339,7 +339,7 @@ export function DeviceSettingsModal({
                 onChange={(e) =>
                   onUpdateIdealBrightnessMode(strip.id, e.target.value as IdealBrightnessMode)
                 }
-                className="w-full rounded-xl border border-slate-900/12 dark:border-white/[0.1] bg-slate-100/80 dark:bg-[#0B0D12] px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:border-amber-500/50 dark:focus:border-white/30 focus:outline-none"
+                className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-inset)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] focus:border-amber-500/60 focus:outline-none"
               >
                 <option value="light">{t('Отдельная команда LIGHT (рекомендуется)', 'Separate LIGHT command (recommended)')}</option>
                 <option value="byte7">{t('SGLS: байт 7', 'SGLS: byte 7')}</option>
@@ -349,12 +349,12 @@ export function DeviceSettingsModal({
             </label>
           )}
 
-          <label className="sh-inset flex items-start gap-3 rounded-2xl p-3.5 cursor-pointer hover:border-slate-900/20 dark:hover:border-white/[0.16] transition-colors select-none">
+          <label className="sh-inset flex items-start gap-3 rounded-2xl p-3.5 cursor-pointer hover:border-[var(--border-strong)] transition-colors select-none">
             <input
               type="checkbox"
               checked={strip.autoRestoreOnConnect !== false}
               onChange={(e) => onUpdateAutoRestore(strip.id, e.target.checked)}
-              className="mt-0.5 rounded border-slate-400 dark:border-white/25 bg-white dark:bg-[#0B0D12] accent-amber-500 dark:accent-slate-100 w-4 h-4 shrink-0"
+              className="mt-0.5 rounded border-[var(--border-strong)] bg-[var(--bg-surface)] accent-amber-500 w-4 h-4 shrink-0"
             />
             <span className="space-y-0.5">
               <span className="block text-xs font-medium text-slate-800 dark:text-slate-200">
@@ -492,7 +492,7 @@ export function DeviceSettingsModal({
                               }
                               className={`px-2.5 py-2 rounded-xl text-xs font-medium text-left transition-colors tabular-nums ${
                                 eff.code === 9
-                                  ? 'bg-sky-500/15 text-sky-700 border border-sky-500/35 hover:bg-sky-500/25 dark:bg-sky-500/20 dark:text-sky-100 dark:border-sky-400/40 dark:hover:bg-sky-500/30'
+                                  ? 'bg-amber-500/15 text-amber-800 border border-amber-500/40 hover:bg-amber-500/25 dark:bg-amber-500/20 dark:text-amber-200 dark:border-amber-400/45 dark:hover:bg-amber-500/30'
                                   : 'bg-slate-900/[0.06] text-slate-800 hover:bg-slate-900/[0.12] dark:bg-white/[0.07] dark:text-slate-200 dark:hover:bg-white/[0.14]'
                               }`}
                             >

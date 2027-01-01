@@ -289,7 +289,7 @@ export function MusicSyncCard({
           className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-colors whitespace-nowrap ${
             active
               ? 'bg-rose-500/15 text-rose-700 border border-rose-500/30 hover:bg-rose-500/25 dark:bg-rose-500/20 dark:text-rose-100 dark:border-rose-400/35 dark:hover:bg-rose-500/30'
-              : 'bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-[#0B0D12] dark:hover:bg-white'
+              : 'bg-[var(--text-primary)] text-[var(--bg-canvas)] hover:opacity-90'
           }`}
         >
           {active ? (

@@ -591,6 +591,24 @@ export default function App() {
     );
   };
 
+  const handleStripBrightnessChange = (id: string, brightness: number) => {
+    const target = stripsRef.current.find((s) => s.id === id);
+    if (!target) return;
+    setStrips((prev) =>
+      prev.map((s) => (s.id === id ? { ...s, brightness, power: true } : s)),
+    );
+    scheduleDispatch(
+      [target],
+      (s) =>
+        attachWifi(
+          s,
+          encodeBrightness(s.protocol, brightness, s.color, s.idealBrightnessMode, s.rgbOrder),
+          buildWledBrightnessPayload(brightness),
+        ),
+      { channel: 'strip-brightness', silentLog: true },
+    );
+  };
+
   const handleMasterPower = (nextPower: boolean, explicitTargets?: LedStrip[]) => {
     const targets = explicitTargets ?? stripsRef.current.filter((s) => s.selected);
     if (targets.length === 0) return;
@@ -2159,6 +2177,7 @@ export default function App() {
             onTogglePower={handleToggleSinglePower}
             onToggleRoomPower={handleToggleRoomPower}
             onRoomBrightnessChange={handleRoomBrightnessChange}
+            onStripBrightnessChange={handleStripBrightnessChange}
             onTurnOffAll={handleTurnOffAll}
             onMasterPowerAll={(nextPower) => {
               const allTargets = stripsRef.current;

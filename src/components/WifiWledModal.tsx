@@ -235,7 +235,7 @@ export function WifiWledModal({ open, onClose, onAdd }: WifiWledModalProps) {
               type="button"
               disabled={!normalizedPreview}
               onClick={handleSaveWithoutProbe}
-              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-[#080A0F] dark:hover:bg-white disabled:opacity-40 transition-colors"
+              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-[var(--bg-canvas)] dark:hover:bg-white disabled:opacity-40 transition-colors"
             >
               <span>{t('Сохранить без проверки', 'Save without testing')}</span>
             </button>

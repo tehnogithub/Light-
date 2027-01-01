@@ -235,7 +235,7 @@ export function ManualDeviceModal({ open, onClose, onAdd }: ManualDeviceModalPro
             </button>
             <button
               type="submit"
-              className="flex-1 rounded-xl bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 py-2.5 text-sm font-semibold dark:text-[#080A0F] dark:hover:bg-white transition-colors"
+              className="flex-1 rounded-xl bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 py-2.5 text-sm font-semibold dark:text-[var(--bg-canvas)] dark:hover:bg-white transition-colors"
             >
               {t('Сохранить', 'Save device')}
             </button>

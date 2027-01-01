@@ -5,6 +5,7 @@ import { localizeDefaultText, useLanguage } from '../i18n';
 
 interface StripVisualizerProps {
   strips: LedStrip[];
+  compact?: boolean;
 }
 
 function getStripGradient(strip: LedStrip): string {
@@ -73,12 +74,16 @@ function getAnimationStyle(
   return { width: '100%' };
 }
 
-export const StripVisualizer = memo(function StripVisualizer({ strips }: StripVisualizerProps) {
+export const StripVisualizer = memo(function StripVisualizer({
+  strips,
+  compact = false,
+}: StripVisualizerProps) {
   const { lang, t } = useLanguage();
 
   if (strips.length === 0) {
+    if (compact) return null;
     return (
-      <div className="rounded-xl sh-inset px-5 py-6 text-center text-sm text-slate-500 dark:text-slate-400">
+      <div className="rounded-xl sh-inset px-5 py-6 text-center text-sm text-[var(--text-secondary)]">
         {t(
           'Выберите хотя бы одну ленту, чтобы увидеть предварительный просмотр свечения.',
           'Select at least one strip to preview its live glow.',
@@ -87,34 +92,48 @@ export const StripVisualizer = memo(function StripVisualizer({ strips }: StripVi
     );
   }
 
+  const visibleStrips = compact ? strips.slice(0, 1) : strips.slice(0, 4);
+
   return (
-    <div className="space-y-3">
-      {strips.slice(0, 4).map((strip) => {
+    <div className={compact ? 'space-y-1' : 'space-y-3'}>
+      {visibleStrips.map((strip) => {
         const intensity = strip.power ? Math.max(0.15, strip.brightness / 100) : 0;
         const glowColor =
           strip.effect === 'rainbow' || strip.effect === 'rainbow-wave' || strip.effect === 'spectrum-flow'
-            ? 'rgba(99, 102, 241, 0.55)'
+            ? 'rgba(245, 183, 98, 0.55)'
             : rgbCss(strip.color, 0.65);
         const gradient = getStripGradient(strip);
         const animStyle = getAnimationStyle(strip.effect, strip.speed, strip.power, strip.rainbowDirection);
         const diodeColor = strip.power ? 'rgba(255,255,255,0.68)' : 'rgba(148,163,184,0.28)';
 
         return (
-          <div key={strip.id} className="space-y-1.5">
-            <div className="flex items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="font-medium text-slate-900 dark:text-slate-200 truncate">
-                  {localizeDefaultText(strip.name, lang)}
-                </span>
-                <span aria-hidden="true" className="opacity-40">·</span>
-                <span className="truncate">{localizeDefaultText(strip.room, lang)}</span>
-              </div>
-              <span className="font-mono tabular-nums whitespace-nowrap shrink-0 text-slate-600 dark:text-slate-400">
-                {strip.power ? `${strip.brightness}%` : t('Выкл', 'Off')}
+          <div key={strip.id} className={compact ? 'flex items-center gap-3' : 'space-y-1.5'}>
+            {compact ? (
+              <span className="text-[11px] font-medium text-[var(--text-secondary)] whitespace-nowrap shrink-0 truncate max-w-[120px]">
+                {strips.length > 1
+                  ? t(`${strips.length} лент.`, `${strips.length} strips`)
+                  : localizeDefaultText(strip.name, lang)}
               </span>
-            </div>
+            ) : (
+              <div className="flex items-center justify-between gap-4 text-xs text-[var(--text-secondary)]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="font-medium text-[var(--text-primary)] truncate">
+                    {localizeDefaultText(strip.name, lang)}
+                  </span>
+                  <span aria-hidden="true" className="opacity-40">·</span>
+                  <span className="truncate">{localizeDefaultText(strip.room, lang)}</span>
+                </div>
+                <span className="font-mono tabular-nums whitespace-nowrap shrink-0 text-[var(--text-secondary)]">
+                  {strip.power ? `${strip.brightness}%` : t('Выкл', 'Off')}
+                </span>
+              </div>
+            )}
 
-            <div className="relative h-8 rounded-xl bg-slate-200/80 dark:bg-[#0B0E15] border border-slate-900/[0.08] dark:border-white/[0.08] px-3 flex items-center overflow-hidden">
+            <div
+              className={`relative rounded-xl bg-[var(--bg-surface-inset)] border border-[var(--border-hairline)] px-2.5 flex items-center overflow-hidden ${
+                compact ? 'h-6 flex-1' : 'h-8'
+              }`}
+            >
               <div
                 aria-hidden="true"
                 className="absolute inset-x-2 top-1/2 -translate-y-1/2 h-3.5 rounded-full blur-md overflow-hidden transition-[opacity,box-shadow] duration-200"
@@ -157,11 +176,16 @@ export const StripVisualizer = memo(function StripVisualizer({ strips }: StripVi
                 }}
               />
             </div>
+            {compact && (
+              <span className="font-mono text-[11px] tabular-nums text-[var(--text-secondary)] w-9 text-right shrink-0">
+                {strip.power ? `${strip.brightness}%` : t('Выкл', 'Off')}
+              </span>
+            )}
           </div>
         );
       })}
-      {strips.length > 4 && (
-        <p className="text-xs text-slate-500">
+      {!compact && strips.length > 4 && (
+        <p className="text-xs text-[var(--text-muted)]">
           {lang === 'en'
             ? `+${strips.length - 4} more strip${strips.length - 4 === 1 ? '' : 's'} synced with the same signal.`
             : `И ещё ${strips.length - 4} ${strips.length - 4 === 1 ? 'лента' : 'ленты'} синхронизируются с тем же сигналом.`}

@@ -136,7 +136,7 @@ export function RainbowWavePanel({
     <div className="sh-inset mt-2 rounded-2xl p-4 space-y-4">
       <div className="space-y-1">
         <div className="inline-flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
-          <ArrowLeftRight className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+          <ArrowLeftRight className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
           <span>{t('Пресет «Волна радуги»', 'Rainbow Wave preset')}</span>
         </div>
         <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
@@ -155,8 +155,8 @@ export function RainbowWavePanel({
             onClick={() => onRainbowDirectionChange('rtl')}
             className={`px-3 py-2 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap disabled:opacity-40 ${
               activeRainbowDirection === 'rtl'
-                ? 'bg-slate-900 border-slate-900 text-white dark:bg-slate-100 dark:border-slate-100 dark:text-[#0B0D12]'
-                : 'bg-white border-slate-900/10 text-slate-700 hover:border-slate-900/25 hover:text-slate-900 dark:bg-[#12151D] dark:border-white/[0.08] dark:text-slate-300 dark:hover:border-white/[0.2] dark:hover:text-white'
+                ? 'bg-[var(--text-primary)] border-[var(--text-primary)] text-[var(--bg-canvas)]'
+                : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
             }`}
           >
             {t('← Справа налево', '← Right to left')}
@@ -167,8 +167,8 @@ export function RainbowWavePanel({
             onClick={() => onRainbowDirectionChange('ltr')}
             className={`px-3 py-2 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap disabled:opacity-40 ${
               activeRainbowDirection === 'ltr'
-                ? 'bg-slate-900 border-slate-900 text-white dark:bg-slate-100 dark:border-slate-100 dark:text-[#0B0D12]'
-                : 'bg-white border-slate-900/10 text-slate-700 hover:border-slate-900/25 hover:text-slate-900 dark:bg-[#12151D] dark:border-white/[0.08] dark:text-slate-300 dark:hover:border-white/[0.2] dark:hover:text-white'
+                ? 'bg-[var(--text-primary)] border-[var(--text-primary)] text-[var(--bg-canvas)]'
+                : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
             }`}
           >
             {t('Слева направо →', 'Left to right →')}
@@ -182,7 +182,7 @@ export function RainbowWavePanel({
             type="button"
             disabled={disabled}
             onClick={() => handleStepMagicCode(-1)}
-            className="px-3 py-1.5 rounded-xl text-xs font-medium border border-slate-900/12 bg-white text-slate-800 hover:border-slate-900/25 dark:border-white/[0.1] dark:bg-[#12151D] dark:text-slate-200 dark:hover:border-white/[0.25] disabled:opacity-40 whitespace-nowrap"
+            className="px-3 py-1.5 rounded-xl text-xs font-medium border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--border-strong)] disabled:opacity-40 whitespace-nowrap"
           >
             {t('← Пред.', '← Prev')}
           </button>
@@ -193,7 +193,7 @@ export function RainbowWavePanel({
             type="button"
             disabled={disabled}
             onClick={() => handleStepMagicCode(1)}
-            className="px-3 py-1.5 rounded-xl text-xs font-medium border border-slate-900/12 bg-white text-slate-800 hover:border-slate-900/25 dark:border-white/[0.1] dark:bg-[#12151D] dark:text-slate-200 dark:hover:border-white/[0.25] disabled:opacity-40 whitespace-nowrap"
+            className="px-3 py-1.5 rounded-xl text-xs font-medium border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--border-strong)] disabled:opacity-40 whitespace-nowrap"
           >
             {t('След. →', 'Next →')}
           </button>
@@ -232,11 +232,11 @@ export function RainbowWavePanel({
                     )
                   : t(`Например, Волна #${activeRainbowMultCode}`, `e.g. Wave #${activeRainbowMultCode}`)
               }
-              className="flex-1 min-w-0 rounded-xl border border-slate-900/12 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-amber-500/50 dark:border-white/[0.12] dark:bg-[#12151D] dark:text-slate-100 dark:placeholder:text-slate-600 dark:focus:border-white/30 focus:outline-none"
+              className="flex-1 min-w-0 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:border-amber-500/60 focus:outline-none"
             />
             <button
               type="submit"
-              className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-[#0B0D12] dark:hover:bg-white transition-colors shrink-0"
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--text-primary)] text-[var(--bg-canvas)] hover:opacity-90 transition-opacity shrink-0"
             >
               OK
             </button>
@@ -251,7 +251,7 @@ export function RainbowWavePanel({
               value={bookmarkQuery}
               onChange={(e) => setBookmarkQuery(e.target.value)}
               placeholder={t('Поиск по закладкам', 'Search bookmarks')}
-              className="w-full rounded-xl border border-slate-900/10 bg-white pl-8 pr-3 py-1.5 text-[11px] text-slate-800 placeholder:text-slate-400 focus:border-amber-500/50 dark:border-white/[0.08] dark:bg-[#12151D] dark:text-slate-200 dark:placeholder:text-slate-600 dark:focus:border-white/25 focus:outline-none"
+              className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] pl-8 pr-3 py-1.5 text-[11px] text-[var(--text-primary)] placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:border-amber-500/60 focus:outline-none"
             />
           </div>
         )}
@@ -270,18 +270,18 @@ export function RainbowWavePanel({
                   <form
                     key={bm.id}
                     onSubmit={handleBookmarkRenameSubmit}
-                    className="inline-flex items-center gap-1 rounded-xl border border-slate-900/20 bg-white dark:border-white/[0.2] dark:bg-[#12151D] p-1"
+                    className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-1"
                   >
                     <input
                       type="text"
                       required
                       value={editingBookmarkName}
                       onChange={(e) => setEditingBookmarkName(e.target.value)}
-                      className="w-32 bg-slate-100 dark:bg-[#0B0D12] rounded-lg px-2 py-0.5 text-[11px] text-slate-900 dark:text-slate-100 focus:outline-none"
+                      className="w-32 bg-[var(--bg-surface-inset)] rounded-lg px-2 py-0.5 text-[11px] text-[var(--text-primary)] focus:outline-none"
                     />
                     <button
                       type="submit"
-                      className="px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-slate-900 text-white dark:bg-slate-100 dark:text-[#0B0D12]"
+                      className="px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-[var(--text-primary)] text-[var(--bg-canvas)]"
                     >
                       OK
                     </button>
@@ -299,16 +299,16 @@ export function RainbowWavePanel({
               return (
                 <div
                   key={bm.id}
-                  className="inline-flex items-center rounded-xl border border-slate-900/10 bg-white dark:border-white/[0.1] dark:bg-[#12151D] overflow-hidden"
+                  className="inline-flex items-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden"
                 >
                   <button
                     type="button"
                     disabled={disabled}
                     onClick={() => onApplyBookmark(bm)}
-                    className="px-2.5 py-1.5 text-[11px] font-medium text-slate-800 hover:bg-slate-900/[0.05] dark:text-slate-200 dark:hover:bg-white/[0.06] transition-colors flex items-center gap-1.5 disabled:opacity-40"
+                    className="px-2.5 py-1.5 text-[11px] font-medium text-[var(--text-primary)] hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06] transition-colors flex items-center gap-1.5 disabled:opacity-40"
                   >
                     <span>{bm.name}</span>
-                    <span className="font-mono text-[10px] text-slate-500">{codeTag}</span>
+                    <span className="font-mono text-[11px] text-slate-500">{codeTag}</span>
                   </button>
                   <button
                     type="button"
@@ -337,7 +337,7 @@ export function RainbowWavePanel({
       </div>
 
       {(hasSelectedMagic || hasSelectedIdealT2) && (
-        <div className="rounded-xl border border-slate-900/10 bg-white/80 dark:border-white/[0.08] dark:bg-[#12151D] overflow-hidden">
+        <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] overflow-hidden">
           <button
             type="button"
             aria-expanded={showFirmwareTuning}
@@ -380,8 +380,8 @@ export function RainbowWavePanel({
                         onClick={() => onMagicSubtypeChange(3)}
                         className={`px-2.5 py-1.5 rounded-xl text-[11px] font-medium border transition-colors disabled:opacity-40 ${
                           activeMagicSubtype === 3
-                            ? 'bg-slate-900 border-slate-900 text-white dark:bg-slate-100 dark:border-slate-100 dark:text-[#0B0D12]'
-                            : 'bg-slate-100 border-slate-900/10 text-slate-700 hover:border-slate-900/25 dark:bg-[#0B0D12] dark:border-white/[0.08] dark:text-slate-300 dark:hover:border-white/[0.2]'
+                            ? 'bg-[var(--text-primary)] border-[var(--text-primary)] text-[var(--bg-canvas)]'
+                            : 'bg-[var(--bg-surface-inset)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
                         }`}
                       >
                         {t('0x03 · 7 цв. градиент', '0x03 · 7-color gradient')}
@@ -392,8 +392,8 @@ export function RainbowWavePanel({
                         onClick={() => onMagicSubtypeChange(6)}
                         className={`px-2.5 py-1.5 rounded-xl text-[11px] font-medium border transition-colors disabled:opacity-40 ${
                           activeMagicSubtype === 6
-                            ? 'bg-sky-500/15 border-sky-500/50 text-sky-800 dark:bg-sky-500/25 dark:border-sky-400/60 dark:text-sky-100'
-                            : 'bg-slate-100 border-slate-900/10 text-slate-700 hover:border-slate-900/25 dark:bg-[#0B0D12] dark:border-white/[0.08] dark:text-slate-300 dark:hover:border-white/[0.2]'
+                            ? 'bg-amber-500/15 border-amber-500/50 text-amber-800 dark:bg-amber-500/20 dark:border-amber-400/60 dark:text-amber-200'
+                            : 'bg-[var(--bg-surface-inset)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
                         }`}
                       >
                         {t('0x06 · адресные IC', '0x06 · addressable IC')}
@@ -416,11 +416,11 @@ export function RainbowWavePanel({
                             onClick={() => onMagicEffectCodeChange(eff.code)}
                             className={`px-2.5 py-1.5 rounded-xl text-[11px] font-medium border text-left transition-colors tabular-nums disabled:opacity-40 ${
                               activeMagicEffectCode === eff.code
-                                ? 'bg-sky-500/15 border-sky-500/50 text-sky-800 dark:bg-sky-500/25 dark:border-sky-400/60 dark:text-sky-100'
-                                : 'bg-slate-100 border-slate-900/10 text-slate-700 hover:border-slate-900/25 hover:text-slate-900 dark:bg-[#0B0D12] dark:border-white/[0.08] dark:text-slate-300 dark:hover:border-white/[0.2] dark:hover:text-white'
+                                ? 'bg-amber-500/15 border-amber-500/50 text-amber-800 dark:bg-amber-500/20 dark:border-amber-400/60 dark:text-amber-200'
+                                : 'bg-[var(--bg-surface-inset)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
                             }`}
                           >
-                            <span className="font-mono text-[10px] opacity-75 mr-1">
+                            <span className="font-mono text-[11px] opacity-75 mr-1">
                               {formatHexByte(eff.code)}
                             </span>
                             {label}
@@ -440,7 +440,7 @@ export function RainbowWavePanel({
                             Math.max(activeMagicSubtype === 6 ? 0 : 0x80, activeMagicEffectCode - 1),
                           )
                         }
-                        className="px-3 py-1.5 rounded-xl text-xs font-medium border border-slate-900/12 bg-slate-100 text-slate-800 hover:border-slate-900/25 dark:border-white/[0.12] dark:bg-[#0B0D12] dark:text-slate-200 dark:hover:border-white/[0.25] disabled:opacity-40"
+                        className="px-3 py-1.5 rounded-xl text-xs font-medium border border-[var(--border-hairline)] bg-[var(--bg-surface-inset)] text-[var(--text-primary)] hover:border-[var(--border-strong)] disabled:opacity-40"
                       >
                         {t('− Код', '− Code')}
                       </button>
@@ -455,7 +455,7 @@ export function RainbowWavePanel({
                             Math.min(activeMagicSubtype === 6 ? 0xd4 : 0xff, activeMagicEffectCode + 1),
                           )
                         }
-                        className="px-3 py-1.5 rounded-xl text-xs font-medium border border-slate-900/12 bg-slate-100 text-slate-800 hover:border-slate-900/25 dark:border-white/[0.12] dark:bg-[#0B0D12] dark:text-slate-200 dark:hover:border-white/[0.25] disabled:opacity-40"
+                        className="px-3 py-1.5 rounded-xl text-xs font-medium border border-[var(--border-hairline)] bg-[var(--bg-surface-inset)] text-[var(--text-primary)] hover:border-[var(--border-strong)] disabled:opacity-40"
                       >
                         {t('Код +', 'Code +')}
                       </button>
@@ -500,8 +500,8 @@ export function RainbowWavePanel({
                         onClick={() => onRainbowFormatChange('short')}
                         className={`px-2.5 py-1.5 rounded-xl text-[11px] font-medium border transition-colors disabled:opacity-40 ${
                           activeIdealMultMode === 'short'
-                            ? 'bg-slate-900 border-slate-900 text-white dark:bg-slate-100 dark:border-slate-100 dark:text-[#0B0D12]'
-                            : 'bg-slate-100 border-slate-900/10 text-slate-700 hover:border-slate-900/25 dark:bg-[#0B0D12] dark:border-white/[0.08] dark:text-slate-300 dark:hover:border-white/[0.2]'
+                            ? 'bg-[var(--text-primary)] border-[var(--text-primary)] text-[var(--bg-canvas)]'
+                            : 'bg-[var(--bg-surface-inset)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
                         }`}
                       >
                         {t('07 MULT (стандарт)', '07 MULT (standard)')}
@@ -512,8 +512,8 @@ export function RainbowWavePanel({
                         onClick={() => onRainbowFormatChange('palette')}
                         className={`px-2.5 py-1.5 rounded-xl text-[11px] font-medium border transition-colors disabled:opacity-40 ${
                           activeIdealMultMode === 'palette'
-                            ? 'bg-sky-500/15 border-sky-500/50 text-sky-800 dark:bg-sky-500/25 dark:border-sky-400/60 dark:text-sky-100'
-                            : 'bg-slate-100 border-slate-900/10 text-slate-700 hover:border-slate-900/25 dark:bg-[#0B0D12] dark:border-white/[0.08] dark:text-slate-300 dark:hover:border-white/[0.2]'
+                            ? 'bg-amber-500/15 border-amber-500/50 text-amber-800 dark:bg-amber-500/20 dark:border-amber-400/60 dark:text-amber-200'
+                            : 'bg-[var(--bg-surface-inset)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]'
                         }`}
                       >
                         {t('10 MULT + палитра', '10 MULT + palette')}
@@ -540,8 +540,8 @@ export function RainbowWavePanel({
                             onClick={() => onRainbowMultCodeChange(eff.code)}
                             className={`px-2.5 py-1.5 rounded-xl text-[11px] font-medium border text-left transition-colors tabular-nums disabled:opacity-40 ${
                               activeRainbowMultCode === eff.code
-                                ? 'bg-sky-500/15 border-sky-500/50 text-sky-800 dark:bg-sky-500/25 dark:border-sky-400/60 dark:text-sky-100'
-                                : 'bg-slate-100 border-slate-900/10 text-slate-700 hover:border-slate-900/25 hover:text-slate-900 dark:bg-[#0B0D12] dark:border-white/[0.08] dark:text-slate-300 dark:hover:border-white/[0.2] dark:hover:text-white'
+                                ? 'bg-amber-500/15 border-amber-500/50 text-amber-800 dark:bg-amber-500/20 dark:border-amber-400/60 dark:text-amber-200'
+                                : 'bg-[var(--bg-surface-inset)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
                             }`}
                           >
                             #{eff.code} {label}
@@ -561,7 +561,7 @@ export function RainbowWavePanel({
         <button
           type="button"
           onClick={onOpenQrSync}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-sky-500/12 text-sky-700 border border-sky-500/25 hover:bg-sky-500/20 dark:bg-sky-500/15 dark:text-sky-100 dark:border-sky-400/25 dark:hover:bg-sky-500/25 transition-colors whitespace-nowrap"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-amber-500/12 text-amber-800 border border-amber-500/30 hover:bg-amber-500/20 dark:bg-amber-500/15 dark:text-amber-200 dark:border-amber-400/30 dark:hover:bg-amber-500/25 transition-colors whitespace-nowrap"
         >
           <QrCode className="w-3.5 h-3.5" />
           <span>{t('QR-перенос', 'QR transfer')}</span>

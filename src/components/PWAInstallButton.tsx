@@ -4,7 +4,12 @@ import { usePWAInstall } from '../hooks/usePWAInstall';
 import { useEscapeKey } from '../hooks/useEscapeKey';
 import { useLanguage } from '../i18n';
 
-export function PWAInstallButton() {
+interface PWAInstallButtonProps {
+  menuItem?: boolean;
+  onAction?: () => void;
+}
+
+export function PWAInstallButton({ menuItem = false, onAction }: PWAInstallButtonProps) {
   const { t } = useLanguage();
   const { isInstallable, isInstalled, isIOS, isInIframe, install } = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
@@ -17,6 +22,7 @@ export function PWAInstallButton() {
 
   const handleClick = () => {
     if (isInstallable) {
+      onAction?.();
       void install();
       return;
     }
@@ -25,20 +31,35 @@ export function PWAInstallButton() {
 
   return (
     <>
-      <button
-        type="button"
-        onClick={handleClick}
-        aria-label={t('Установить приложение', 'Install app')}
-        title={t('Установить как приложение', 'Install as app')}
-        className={`inline-flex items-center gap-1.5 h-9 rounded-xl border px-2.5 sm:px-3 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-          isInstallable
-            ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-100 hover:bg-emerald-500/25'
-            : 'border-slate-900/[0.08] dark:border-white/[0.12] bg-white/80 dark:bg-white/[0.06] text-slate-800 dark:text-slate-100 hover:bg-white dark:hover:bg-white/[0.12]'
-        }`}
-      >
-        <Download className="w-3.5 h-3.5 shrink-0" />
-        <span className="hidden sm:inline">{t('Установить', 'Install')}</span>
-      </button>
+      {menuItem ? (
+        <button
+          type="button"
+          onClick={handleClick}
+          className={`w-full min-h-[44px] flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium transition-colors text-left ${
+            isInstallable
+              ? 'text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10'
+              : 'text-[var(--text-primary)] hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06]'
+          }`}
+        >
+          <Download className="w-4 h-4 shrink-0" />
+          <span>{t('Установить приложение', 'Install app')}</span>
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={handleClick}
+          aria-label={t('Установить приложение', 'Install app')}
+          title={t('Установить как приложение', 'Install as app')}
+          className={`inline-flex items-center gap-1.5 h-10 rounded-xl border px-3 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+            isInstallable
+              ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-800 dark:text-emerald-100 hover:bg-emerald-500/25'
+              : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--border-strong)]'
+          }`}
+        >
+          <Download className="w-3.5 h-3.5 shrink-0" />
+          <span className="hidden sm:inline">{t('Установить', 'Install')}</span>
+        </button>
+      )}
 
       {showGuide && (
         <div

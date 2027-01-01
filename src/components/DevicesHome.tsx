@@ -60,6 +60,7 @@ interface DevicesHomeProps {
   onTogglePower: (id: string) => void;
   onToggleRoomPower: (room: string, nextPower: boolean) => void;
   onRoomBrightnessChange: (room: string, brightness: number) => void;
+  onStripBrightnessChange: (id: string, brightness: number) => void;
   onTurnOffAll: () => void;
   onMasterPowerAll: (nextPower: boolean) => void;
   onReconnect: (strip: LedStrip) => Promise<void>;
@@ -98,6 +99,7 @@ export const DevicesHome = memo(function DevicesHome({
   onTogglePower,
   onToggleRoomPower,
   onRoomBrightnessChange,
+  onStripBrightnessChange,
   onTurnOffAll,
   onMasterPowerAll,
   onReconnect,
@@ -187,10 +189,10 @@ export const DevicesHome = memo(function DevicesHome({
         <div className="relative flex items-center justify-center">
           <div
             aria-hidden="true"
-            className="absolute w-48 h-48 rounded-full opacity-35 dark:opacity-45 blur-3xl pointer-events-none"
+            className="absolute w-64 h-64 rounded-full opacity-40 dark:opacity-50 pointer-events-none"
             style={{
               background:
-                'radial-gradient(circle, rgba(245,183,98,0.55) 0%, rgba(92,107,255,0.22) 55%, transparent 75%)',
+                'radial-gradient(circle, rgba(245,183,98,0.45) 0%, rgba(245,183,98,0.12) 45%, transparent 72%)',
             }}
           />
           {isScanning && (
@@ -210,7 +212,7 @@ export const DevicesHome = memo(function DevicesHome({
             type="button"
             disabled={isScanning || !bleSupported}
             onClick={() => void onScan()}
-            className="relative w-28 h-28 rounded-full border border-slate-900/[0.08] dark:border-white/[0.14] bg-white dark:bg-[#141822] hover:scale-[1.03] active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed transition-transform flex flex-col items-center justify-center gap-2 shadow-[0_16px_44px_rgba(15,23,42,0.12)] dark:shadow-[0_18px_48px_rgba(0,0,0,0.55)]"
+            className="relative w-28 h-28 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:scale-[1.03] active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed transition-transform flex flex-col items-center justify-center gap-2 shadow-[0_16px_44px_rgba(15,23,42,0.12)] dark:shadow-[0_18px_48px_rgba(0,0,0,0.55)]"
             aria-label={t('Найти Bluetooth-ленты рядом', 'Scan for nearby Bluetooth strips')}
           >
             {isScanning ? (
@@ -238,7 +240,7 @@ export const DevicesHome = memo(function DevicesHome({
             type="button"
             disabled={isScanning || !bleSupported}
             onClick={() => void onScan()}
-            className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl text-sm font-semibold bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-[#080A0F] dark:hover:bg-white disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+            className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl text-sm font-semibold bg-[var(--text-primary)] text-[var(--bg-canvas)] hover:opacity-90 disabled:opacity-45 disabled:cursor-not-allowed transition-opacity whitespace-nowrap"
           >
             <BluetoothSearching className="w-4 h-4" />
             <span>{isScanning ? t('Открыт список Bluetooth...', 'Bluetooth picker open...') : t('Найти ленту', 'Scan for strip')}</span>
@@ -321,20 +323,20 @@ export const DevicesHome = memo(function DevicesHome({
         aria-label={t('Общее управление светом', 'Master lighting control')}
         className="relative overflow-hidden rounded-3xl sh-card p-5 sm:p-7"
       >
-        {/* Soft GPU-friendly ambient color wash */}
+        {/* Soft GPU-friendly ambient color wash (pure radial-gradient, no blur filter) */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -top-20 -right-16 w-72 h-72 sm:w-96 sm:h-96 rounded-full blur-3xl transition-opacity duration-300"
+          className="pointer-events-none absolute -top-24 -right-20 w-[420px] h-[420px] sm:w-[520px] sm:h-[520px] rounded-full transition-opacity duration-300"
           style={{
-            background: `radial-gradient(circle, ${rgbCss(activeColor, 0.55)} 0%, transparent 68%)`,
-            opacity: anyOn ? 0.28 + (avgAllBrightness / 100) * 0.28 : 0.06,
+            background: `radial-gradient(circle, ${rgbCss(activeColor, 0.42)} 0%, ${rgbCss(activeColor, 0.14)} 38%, transparent 68%)`,
+            opacity: anyOn ? 0.5 + (avgAllBrightness / 100) * 0.45 : 0.1,
           }}
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -bottom-24 -left-20 w-64 h-64 rounded-full blur-3xl opacity-20 dark:opacity-25"
+          className="pointer-events-none absolute -bottom-28 -left-24 w-80 h-80 rounded-full opacity-25 dark:opacity-30"
           style={{
-            background: 'radial-gradient(circle, rgba(245,183,98,0.45) 0%, transparent 70%)',
+            background: 'radial-gradient(circle, rgba(245,183,98,0.34) 0%, transparent 68%)',
           }}
         />
 
@@ -361,7 +363,7 @@ export const DevicesHome = memo(function DevicesHome({
                 className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-95 border ${
                   anyOn
                     ? 'bg-slate-900 dark:bg-white/[0.12] border-slate-900/10 dark:border-white/[0.22] text-white'
-                    : 'bg-slate-100 dark:bg-[#0C0F16] border-slate-900/[0.08] dark:border-white/[0.1] text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    : 'bg-[var(--bg-surface-inset)] border-[var(--border-hairline)] text-slate-500 dark:text-slate-400 hover:text-[var(--text-primary)]'
                 }`}
                 style={
                   anyOn
@@ -432,7 +434,7 @@ export const DevicesHome = memo(function DevicesHome({
                       aria-label={`RGB(${rgb.r}, ${rgb.g}, ${rgb.b})`}
                       className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full transition-transform hover:scale-110 active:scale-95 ${
                         selected
-                          ? 'ring-2 ring-slate-900 dark:ring-white ring-offset-2 ring-offset-white dark:ring-offset-[#12151D]'
+                          ? 'ring-2 ring-amber-500 ring-offset-2 ring-offset-[var(--bg-surface)]'
                           : 'border border-black/10 dark:border-white/15'
                       }`}
                       style={{
@@ -536,8 +538,8 @@ export const DevicesHome = memo(function DevicesHome({
                 onClick={() => setSelectedRoom('all')}
                 className={`px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
                   effectiveRoom === 'all'
-                    ? 'bg-slate-900 border-slate-900 text-white dark:bg-slate-100 dark:border-slate-100 dark:text-[#080A0F]'
-                    : 'bg-white dark:bg-[#12151D] border-slate-900/[0.08] dark:border-white/[0.08] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    ? 'bg-[var(--text-primary)] border-[var(--text-primary)] text-[var(--bg-canvas)]'
+                    : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {t('Все комнаты', 'All rooms')}
@@ -549,8 +551,8 @@ export const DevicesHome = memo(function DevicesHome({
                   onClick={() => setSelectedRoom(room)}
                   className={`px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
                     effectiveRoom === room
-                      ? 'bg-slate-900 border-slate-900 text-white dark:bg-slate-100 dark:border-slate-100 dark:text-[#080A0F]'
-                      : 'bg-white dark:bg-[#12151D] border-slate-900/[0.08] dark:border-white/[0.08] text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                      ? 'bg-[var(--text-primary)] border-[var(--text-primary)] text-[var(--bg-canvas)]'
+                      : 'bg-[var(--bg-surface)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   {localizeDefaultText(room, lang)}
@@ -618,9 +620,9 @@ export const DevicesHome = memo(function DevicesHome({
                 type="button"
                 onClick={() => onRoomBrightnessChange(effectiveRoom, Math.max(1, avgBrightness - 10))}
                 aria-label={t('Уменьшить яркость комнаты', 'Decrease room brightness')}
-                className="w-8 h-8 rounded-full sh-inset flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+                className="w-10 h-10 rounded-full sh-inset flex items-center justify-center shrink-0 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               >
-                <Minus className="w-3.5 h-3.5" />
+                <Minus className="w-4 h-4" />
               </button>
               <input
                 type="range"
@@ -641,9 +643,9 @@ export const DevicesHome = memo(function DevicesHome({
                 type="button"
                 onClick={() => onRoomBrightnessChange(effectiveRoom, Math.min(100, avgBrightness + 10))}
                 aria-label={t('Увеличить яркость комнаты', 'Increase room brightness')}
-                className="w-8 h-8 rounded-full sh-inset flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+                className="w-10 h-10 rounded-full sh-inset flex items-center justify-center shrink-0 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className="w-4 h-4" />
               </button>
               <span className="w-9 text-right font-mono text-xs text-slate-700 dark:text-slate-200 tabular-nums">
                 {avgBrightness}%
@@ -676,15 +678,17 @@ export const DevicesHome = memo(function DevicesHome({
                   {roomAnyOn && (
                     <div
                       aria-hidden="true"
-                      className="pointer-events-none absolute -top-10 -right-10 w-32 h-32 rounded-full blur-2xl"
-                      style={{ background: tint }}
+                      className="pointer-events-none absolute -top-12 -right-12 w-48 h-48 rounded-full"
+                      style={{
+                        background: `radial-gradient(circle, ${tint} 0%, transparent 68%)`,
+                      }}
                     />
                   )}
                   <div className="relative flex items-start justify-between gap-3">
                     <button
                       type="button"
                       onClick={() => onOpenRoom(room)}
-                      className="min-w-0 text-left flex-1 focus-visible:outline-none group"
+                      className="min-w-0 text-left flex-1 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)] group"
                     >
                       <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 group-hover:text-amber-600 dark:group-hover:text-amber-300 transition-colors truncate">
                         {localizeDefaultText(room, lang)}
@@ -705,34 +709,34 @@ export const DevicesHome = memo(function DevicesHome({
                       className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 border transition-colors ${
                         roomAnyOn
                           ? 'bg-slate-900 text-amber-300 border-slate-900/10 dark:bg-white/[0.12] dark:border-white/[0.2] dark:text-amber-300'
-                          : 'sh-inset text-slate-500 hover:text-slate-900 dark:hover:text-slate-100'
+                          : 'sh-inset text-slate-500 hover:text-[var(--text-primary)]'
                       }`}
                     >
                       <Power className="w-4 h-4" />
                     </button>
                   </div>
 
-                  {/* Inline - / % / + brightness stepper */}
-                  <div className="relative flex items-center justify-between gap-2 pt-2 border-t border-slate-900/[0.06] dark:border-white/[0.06]">
-                    <button
-                      type="button"
-                      onClick={() => onRoomBrightnessChange(room, Math.max(1, avgBrightness - 10))}
-                      aria-label={t('Тише свет', 'Dim room')}
-                      className="w-8 h-8 rounded-full sh-inset flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white active:scale-95 transition-transform"
-                    >
-                      <Minus className="w-3.5 h-3.5" />
-                    </button>
-                    <span className="font-mono text-xs font-medium text-slate-700 dark:text-slate-200 tabular-nums">
+                  {/* Thin inline brightness slider */}
+                  <div className="relative flex items-center gap-3 pt-2.5 border-t border-[var(--border-hairline)]">
+                    <Sun className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <input
+                      type="range"
+                      min={1}
+                      max={100}
+                      value={avgBrightness}
+                      onChange={(e) => onRoomBrightnessChange(room, Number(e.target.value))}
+                      aria-label={t(
+                        `Яркость комнаты ${localizeDefaultText(room, 'ru')}`,
+                        `Room brightness for ${localizeDefaultText(room, 'en')}`,
+                      )}
+                      className="studio-slider studio-slider-sm flex-1"
+                      style={{
+                        background: `linear-gradient(90deg, ${roomAnyOn ? '#F5B762' : '#94A3B8'} ${avgBrightness}%, var(--slider-track) ${avgBrightness}%)`,
+                      }}
+                    />
+                    <span className="w-9 text-right font-mono text-xs font-medium text-[var(--text-secondary)] tabular-nums shrink-0">
                       {roomAnyOn ? `${avgBrightness}%` : '0%'}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => onRoomBrightnessChange(room, Math.min(100, avgBrightness + 10))}
-                      aria-label={t('Ярче свет', 'Brighten room')}
-                      className="w-8 h-8 rounded-full sh-inset flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white active:scale-95 transition-transform"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                    </button>
                   </div>
                 </div>
               );
@@ -759,19 +763,19 @@ export const DevicesHome = memo(function DevicesHome({
               key={strip.id}
               className={`relative overflow-hidden rounded-2xl p-5 flex flex-col justify-between gap-4 transition-all ${
                 isDemo
-                  ? 'border border-dashed border-sky-500/35 bg-white/80 dark:bg-[#10141E]'
-                  : 'sh-card hover:border-slate-900/[0.16] dark:hover:border-white/[0.18]'
+                  ? 'border border-dashed border-sky-500/35 bg-[var(--bg-surface)]'
+                  : 'sh-card hover:border-[var(--border-strong)]'
               }`}
             >
               {strip.power && (
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute -top-12 -left-10 w-36 h-36 rounded-full blur-2xl transition-opacity duration-200"
+                  className="pointer-events-none absolute -top-16 -left-14 w-56 h-56 rounded-full transition-opacity duration-200"
                   style={{
                     background: isRainbow
-                      ? 'radial-gradient(circle, rgba(168,85,247,0.45) 0%, transparent 70%)'
-                      : `radial-gradient(circle, ${rgbCss(strip.color, 0.5)} 0%, transparent 70%)`,
-                    opacity: 0.16 + (strip.brightness / 100) * 0.22,
+                      ? 'radial-gradient(circle, rgba(245,183,98,0.42) 0%, rgba(168,85,247,0.16) 42%, transparent 68%)'
+                      : `radial-gradient(circle, ${rgbCss(strip.color, 0.4)} 0%, ${rgbCss(strip.color, 0.12)} 42%, transparent 68%)`,
+                    opacity: 0.25 + (strip.brightness / 100) * 0.4,
                   }}
                 />
               )}
@@ -780,7 +784,7 @@ export const DevicesHome = memo(function DevicesHome({
                 <button
                   type="button"
                   onClick={() => onOpenStrip(strip.id)}
-                  className="flex items-center gap-3.5 text-left min-w-0 flex-1 focus-visible:outline-none"
+                  className="flex items-center gap-3.5 text-left min-w-0 flex-1 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)]"
                 >
                   <span
                     className="w-12 h-12 rounded-2xl shrink-0 border border-black/[0.08] dark:border-white/[0.14] flex items-center justify-center transition-all"
@@ -868,15 +872,36 @@ export const DevicesHome = memo(function DevicesHome({
                 </button>
               </div>
 
-              <div className="relative pt-3 border-t border-slate-900/[0.06] dark:border-white/[0.06] flex items-center justify-between gap-2 text-xs">
+              {/* Thin inline brightness slider */}
+              <div className="relative flex items-center gap-3">
+                <Sun className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <input
+                  type="range"
+                  min={1}
+                  max={100}
+                  value={strip.brightness}
+                  onChange={(e) => onStripBrightnessChange(strip.id, Number(e.target.value))}
+                  aria-label={t(
+                    `Яркость ${localizeDefaultText(strip.name, 'ru')}`,
+                    `Brightness for ${localizeDefaultText(strip.name, 'en')}`,
+                  )}
+                  className="studio-slider studio-slider-sm flex-1"
+                  style={{
+                    background: `linear-gradient(90deg, ${strip.power ? (isRainbow ? '#F5B762' : rgbCss(strip.color)) : '#94A3B8'} ${strip.brightness}%, var(--slider-track) ${strip.brightness}%)`,
+                  }}
+                />
+                <span className="w-9 text-right font-mono text-xs text-[var(--text-secondary)] tabular-nums shrink-0">
+                  {strip.power ? `${strip.brightness}%` : '0%'}
+                </span>
+              </div>
+
+              <div className="relative pt-2.5 border-t border-[var(--border-hairline)] flex items-center justify-between gap-2 text-xs">
                 <button
                   type="button"
                   onClick={() => onOpenStrip(strip.id)}
-                  className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-200 hover:text-amber-600 dark:hover:text-amber-300 font-medium transition-colors"
+                  className="inline-flex items-center gap-1 min-h-[40px] pr-2 text-[var(--text-secondary)] hover:text-amber-600 dark:hover:text-amber-300 font-medium transition-colors rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70"
                 >
-                  <span>{strip.power ? `${strip.brightness}%` : t('Выкл', 'Off')}</span>
-                  <span aria-hidden="true" className="opacity-40">·</span>
-                  <span>{t('Открыть', 'Open')}</span>
+                  <span>{t('Открыть пульт', 'Open remote')}</span>
                   <ChevronRight className="w-3.5 h-3.5" />
                 </button>
 
@@ -886,7 +911,7 @@ export const DevicesHome = memo(function DevicesHome({
                       type="button"
                       disabled={isBusy}
                       onClick={() => void onReconnect(strip)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-amber-700 dark:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 disabled:opacity-50 font-medium transition-colors"
+                      className="inline-flex items-center gap-1 min-h-[40px] px-3 rounded-xl text-amber-700 dark:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 disabled:opacity-50 font-medium transition-colors"
                     >
                       <Link2 className="w-3.5 h-3.5" />
                       <span>
@@ -902,7 +927,7 @@ export const DevicesHome = memo(function DevicesHome({
                     type="button"
                     onClick={() => onOpenSettings(strip)}
                     aria-label={t(`Настройки ${strip.name}`, `Settings for ${strip.name}`)}
-                    className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.08] transition-colors"
+                    className="w-10 h-10 rounded-xl flex items-center justify-center text-slate-500 hover:text-[var(--text-primary)] hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.08] transition-colors"
                   >
                     <Settings2 className="w-4 h-4" />
                   </button>

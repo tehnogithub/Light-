@@ -43,7 +43,7 @@ export function IosBluefyBanner() {
         <button
           type="button"
           onClick={() => void handleCopy()}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-500 text-white dark:bg-sky-400 dark:text-[#080A0F] hover:opacity-90 transition-opacity whitespace-nowrap"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-500 text-white dark:bg-sky-400 dark:text-[var(--bg-canvas)] hover:opacity-90 transition-opacity whitespace-nowrap"
         >
           {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
           <span>{copied ? t('Скопировано', 'Copied') : t('Для Bluefy', 'Copy link')}</span>
