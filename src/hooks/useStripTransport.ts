@@ -21,6 +21,11 @@ interface ThrottleSlot {
   timer: number | null;
   lastAt: number;
   finalLogTimer: number | null;
+  seq: number;
+  lastLoggedSeq: number;
+  lastOutcome: { seq: number; entry: Omit<PacketLogEntry, 'id' | 'timestamp'> } | null;
+  pendingLogSeq: number | null;
+  forceLogNext: boolean;
 }
 
 export interface ScheduleDispatchOptions {
@@ -88,7 +93,8 @@ export function useStripTransport(langRef: MutableRefObject<'ru' | 'en'>) {
   );
 
   // Per-strip, per-channel leading + trailing throttle (55ms) so simultaneous sliders
-  // never overwrite each other. Continuous drags stay silentLog and log only the settled value.
+  // never overwrite each other. Continuous drags stay silentLog and log only the real
+  // delivery outcome of the settled request (no fabricated "sent" entries).
   const scheduleDispatch = useCallback(
     (
       targets: LedStrip[],
@@ -104,25 +110,31 @@ export function useStripTransport(langRef: MutableRefObject<'ru' | 'en'>) {
         const slotKey = `${strip.id}:${channel}`;
         let slot = throttleSlotsRef.current.get(slotKey);
         if (!slot) {
-          slot = { timer: null, lastAt: 0, finalLogTimer: null };
+          slot = {
+            timer: null,
+            lastAt: 0,
+            finalLogTimer: null,
+            seq: 0,
+            lastLoggedSeq: 0,
+            lastOutcome: null,
+            pendingLogSeq: null,
+            forceLogNext: false,
+          };
           throttleSlotsRef.current.set(slotKey, slot);
         }
 
+        const currentSlot = slot;
         const sendOne = (silent: boolean) => {
-          void dispatchToStrips([strip], encoder, {
-            coalesceKey: channel,
-            silentLog: silent,
-          });
-        };
-
-        if (silentDuringDrag) {
-          if (slot.finalLogTimer !== null) {
-            window.clearTimeout(slot.finalLogTimer);
+          const shouldLogNow = !silent || currentSlot.forceLogNext;
+          if (currentSlot.forceLogNext) {
+            currentSlot.forceLogNext = false;
           }
-          slot.finalLogTimer = window.setTimeout(() => {
-            slot!.finalLogTimer = null;
-            const packet = encoder(strip);
-            appendLog({
+          currentSlot.seq += 1;
+          const mySeq = currentSlot.seq;
+          const packet = encoder(strip);
+
+          void sendPacketViaDriver(strip, packet, { coalesceKey: channel }).then((result) => {
+            const entry: Omit<PacketLogEntry, 'id' | 'timestamp'> = {
               stripId: strip.id,
               stripName: strip.name,
               protocol: strip.protocol,
@@ -130,33 +142,71 @@ export function useStripTransport(langRef: MutableRefObject<'ru' | 'en'>) {
               hex: bytesToHex(packet.bytes),
               plaintextHex: packet.plaintextBytes ? bytesToHex(packet.plaintextBytes) : undefined,
               encrypted: packet.encrypted,
-              delivery: strip.connectionType === 'virtual' ? 'simulated' : 'sent',
-            });
+              delivery: result.simulated ? 'simulated' : result.delivered ? 'sent' : 'error',
+              errorMessage: result.errorMessage,
+            };
+            if (mySeq >= (currentSlot.lastOutcome?.seq ?? 0)) {
+              currentSlot.lastOutcome = { seq: mySeq, entry };
+            }
+            if (
+              shouldLogNow ||
+              (currentSlot.pendingLogSeq === mySeq && currentSlot.lastLoggedSeq < mySeq)
+            ) {
+              if (currentSlot.pendingLogSeq === mySeq) {
+                currentSlot.pendingLogSeq = null;
+              }
+              currentSlot.lastLoggedSeq = Math.max(currentSlot.lastLoggedSeq, mySeq);
+              appendLog(entry);
+            }
+          });
+        };
+
+        if (silentDuringDrag) {
+          currentSlot.pendingLogSeq = null;
+          if (currentSlot.finalLogTimer !== null) {
+            window.clearTimeout(currentSlot.finalLogTimer);
+          }
+          currentSlot.finalLogTimer = window.setTimeout(() => {
+            currentSlot.finalLogTimer = null;
+            if (currentSlot.timer !== null) {
+              currentSlot.forceLogNext = true;
+              return;
+            }
+            if (
+              currentSlot.lastOutcome &&
+              currentSlot.lastOutcome.seq === currentSlot.seq &&
+              currentSlot.lastLoggedSeq < currentSlot.seq
+            ) {
+              currentSlot.lastLoggedSeq = currentSlot.seq;
+              appendLog(currentSlot.lastOutcome.entry);
+            } else if (currentSlot.lastLoggedSeq < currentSlot.seq) {
+              currentSlot.pendingLogSeq = currentSlot.seq;
+            }
           }, FINAL_LOG_DEBOUNCE_MS);
         }
 
         const now = performance.now();
-        const elapsed = now - slot.lastAt;
+        const elapsed = now - currentSlot.lastAt;
 
-        if (slot.timer !== null) {
-          window.clearTimeout(slot.timer);
-          slot.timer = null;
+        if (currentSlot.timer !== null) {
+          window.clearTimeout(currentSlot.timer);
+          currentSlot.timer = null;
         }
 
         if (elapsed >= INTERVAL_MS) {
-          slot.lastAt = now;
+          currentSlot.lastAt = now;
           sendOne(silentDuringDrag);
           continue;
         }
 
-        slot.timer = window.setTimeout(() => {
-          slot!.timer = null;
-          slot!.lastAt = performance.now();
+        currentSlot.timer = window.setTimeout(() => {
+          currentSlot.timer = null;
+          currentSlot.lastAt = performance.now();
           sendOne(silentDuringDrag);
         }, Math.max(8, INTERVAL_MS - elapsed));
       }
     },
-    [appendLog, dispatchToStrips],
+    [appendLog],
   );
 
   const cancelPendingDispatches = useCallback(() => {

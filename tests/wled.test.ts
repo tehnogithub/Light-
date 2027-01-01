@@ -252,7 +252,8 @@ test('wledDriver power: false cancels queued live color updates for the same str
     releaseFirst();
     const [r1, rQueued, rOff] = await Promise.all([p1, pQueued, pOff]);
 
-    assert.equal(r1.delivered, true);
+    // Both the in-flight and queued on: true updates are cancelled by power: false.
+    assert.equal(r1.delivered, false);
     assert.equal(rQueued.delivered, false);
     assert.equal(rOff.delivered, true);
     assert.equal(
@@ -264,4 +265,76 @@ test('wledDriver power: false cancels queued live color updates for the same str
     globalThis.fetch = originalFetch;
   }
 });
+
+test('wledDriver power: false aborts in-flight non-power-off HTTP requests without retrying', async () => {
+  const { wledDriver } = await import('../src/drivers/wledDriver.ts');
+  const strip: LedStrip = {
+    id: 'wled-abort-inflight-1',
+    name: 'WLED Abort',
+    room: 'Office',
+    protocol: 'lotus',
+    connectionType: 'wifi',
+    wifiProtocol: 'wled',
+    wifiUrl: 'http://192.168.1.91',
+    connected: true,
+    selected: true,
+    power: true,
+    color: { r: 255, g: 0, b: 0 },
+    brightness: 80,
+    effect: 'static',
+    speed: 50,
+  };
+
+  const originalFetch = globalThis.fetch;
+  let onTrueCalls = 0;
+  let onTrueAborted = false;
+  let onFalseDelivered = false;
+  let notifyStarted!: () => void;
+  const started = new Promise<void>((resolve) => {
+    notifyStarted = resolve;
+  });
+
+  try {
+    globalThis.fetch = ((_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      if (body.on === true) {
+        onTrueCalls += 1;
+        notifyStarted();
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            onTrueAborted = true;
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+        });
+      }
+      onFalseDelivered = body.on === false;
+      return Promise.resolve(new Response('', { status: 200 }));
+    }) as typeof fetch;
+
+    const pOn = wledDriver.sendPacket(
+      strip,
+      { commandLabel: 'color-slow', bytes: new Uint8Array(), encrypted: false, wifiPayload: { on: true, bri: 200 } },
+      { coalesceKey: 'color' },
+    );
+
+    await started;
+
+    const pOff = wledDriver.sendPacket(
+      strip,
+      { commandLabel: 'power-off', bytes: new Uint8Array(), encrypted: false, wifiPayload: { on: false } },
+      { coalesceKey: 'power' },
+    );
+
+    const [rOn, rOff] = await Promise.all([pOn, pOff]);
+
+    assert.equal(onTrueAborted, true);
+    assert.equal(onTrueCalls, 1);
+    assert.equal(onFalseDelivered, true);
+    assert.equal(rOn.delivered, false);
+    assert.equal(rOff.delivered, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 

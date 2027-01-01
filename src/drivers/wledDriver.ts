@@ -23,18 +23,46 @@ export const WLED_CAPABILITIES: DriverCapabilities = {
   rgbOrder: false, // Configured inside WLED firmware
 };
 
+interface ActiveRequest {
+  controller: AbortController;
+  abortedByPowerOff: boolean;
+  isPowerOff: boolean;
+}
+
 const pendingByDevice = new Map<
   string,
   { payload: WledStatePayload; packet: EncodedPacket; waiters: Array<(r: DriverSendResult) => void> }
 >();
 const inFlightDevices = new Set<string>();
+const activeRequestsByStrip = new Map<string, Set<ActiveRequest>>();
+const powerOffEpochByStrip = new Map<string, number>();
+
+function trackActiveRequest(stripId: string, req: ActiveRequest): void {
+  let set = activeRequestsByStrip.get(stripId);
+  if (!set) {
+    set = new Set();
+    activeRequestsByStrip.set(stripId, set);
+  }
+  set.add(req);
+}
+
+function untrackActiveRequest(stripId: string, req: ActiveRequest): void {
+  const set = activeRequestsByStrip.get(stripId);
+  if (!set) return;
+  set.delete(req);
+  if (set.size === 0) activeRequestsByStrip.delete(stripId);
+}
 
 async function postWledStateOnce(
+  stripId: string,
   baseUrl: string,
   payload: WledStatePayload,
+  isPowerOff: boolean,
   timeoutMs = 3000,
-): Promise<{ ok: boolean; status?: number; error?: string }> {
+): Promise<{ ok: boolean; status?: number; error?: string; abortedByPowerOff?: boolean }> {
   const controller = new AbortController();
+  const activeReq: ActiveRequest = { controller, abortedByPowerOff: false, isPowerOff };
+  trackActiveRequest(stripId, activeReq);
   const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(`${baseUrl}/json/state`, {
@@ -43,26 +71,43 @@ async function postWledStateOnce(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
+    if (activeReq.abortedByPowerOff) {
+      return { ok: false, abortedByPowerOff: true };
+    }
     if (!res.ok) {
       return { ok: false, status: res.status, error: `HTTP ${res.status}` };
     }
     return { ok: true, status: res.status };
   } catch (err) {
+    if (activeReq.abortedByPowerOff) {
+      return { ok: false, abortedByPowerOff: true };
+    }
     return {
       ok: false,
       error: err instanceof Error ? err.message : String(err ?? 'Network error'),
     };
   } finally {
     globalThis.clearTimeout(timer);
+    untrackActiveRequest(stripId, activeReq);
   }
 }
 
 async function sendWithRetry(
+  stripId: string,
   baseUrl: string,
   payload: WledStatePayload,
   packet?: EncodedPacket,
+  requestEpoch = 0,
 ): Promise<DriverSendResult> {
   const isEn = getCurrentLang() === 'en';
+  const isPowerOff = payload.on === false;
+  const cancelledResult = (): DriverSendResult => ({
+    delivered: false,
+    simulated: false,
+    packet,
+    errorMessage: isEn ? 'Cancelled by power off.' : 'Отменено выключением.',
+  });
+
   if (isMixedContentUrl(baseUrl)) {
     return {
       delivered: false,
@@ -74,11 +119,25 @@ async function sendWithRetry(
     };
   }
 
-  let res = await postWledStateOnce(baseUrl, payload);
+  if (!isPowerOff && (powerOffEpochByStrip.get(stripId) ?? 0) !== requestEpoch) {
+    return cancelledResult();
+  }
+
+  let res = await postWledStateOnce(stripId, baseUrl, payload, isPowerOff);
+  if (res.abortedByPowerOff || (!isPowerOff && (powerOffEpochByStrip.get(stripId) ?? 0) !== requestEpoch)) {
+    return cancelledResult();
+  }
+
   if (!res.ok && !res.status) {
     // 1 silent retry for transient Wi-Fi packet drops
     await new Promise((r) => globalThis.setTimeout(r, 80));
-    res = await postWledStateOnce(baseUrl, payload);
+    if (!isPowerOff && (powerOffEpochByStrip.get(stripId) ?? 0) !== requestEpoch) {
+      return cancelledResult();
+    }
+    res = await postWledStateOnce(stripId, baseUrl, payload, isPowerOff);
+    if (res.abortedByPowerOff) {
+      return cancelledResult();
+    }
   }
 
   if (res.ok) {
@@ -133,6 +192,10 @@ export const wledDriver: DeviceDriver = {
     }
 
     if (payload.on === false) {
+      const nextEpoch = (powerOffEpochByStrip.get(strip.id) ?? 0) + 1;
+      powerOffEpochByStrip.set(strip.id, nextEpoch);
+
+      // Cancel queued non-power-off updates for this strip.
       const stripPrefix = `${strip.id}:`;
       for (const [key, entry] of Array.from(pendingByDevice.entries())) {
         if (key.startsWith(stripPrefix) && entry.payload.on !== false) {
@@ -147,7 +210,20 @@ export const wledDriver: DeviceDriver = {
           }
         }
       }
+
+      // Abort any in-flight non-power-off HTTP requests so slow Wi-Fi responses cannot overwrite off.
+      const activeSet = activeRequestsByStrip.get(strip.id);
+      if (activeSet) {
+        for (const req of Array.from(activeSet)) {
+          if (!req.isPowerOff) {
+            req.abortedByPowerOff = true;
+            req.controller.abort();
+          }
+        }
+      }
     }
+
+    const requestEpoch = powerOffEpochByStrip.get(strip.id) ?? 0;
 
     if (options?.coalesceKey) {
       const queueKey = `${strip.id}:${options.coalesceKey}`;
@@ -166,11 +242,12 @@ export const wledDriver: DeviceDriver = {
 
       inFlightDevices.add(queueKey);
       try {
-        const firstResult = await sendWithRetry(baseUrl, payload, packet);
+        const firstResult = await sendWithRetry(strip.id, baseUrl, payload, packet, requestEpoch);
         while (pendingByDevice.has(queueKey)) {
           const next = pendingByDevice.get(queueKey)!;
           pendingByDevice.delete(queueKey);
-          const nextResult = await sendWithRetry(baseUrl, next.payload, next.packet);
+          const nextEpoch = powerOffEpochByStrip.get(strip.id) ?? 0;
+          const nextResult = await sendWithRetry(strip.id, baseUrl, next.payload, next.packet, nextEpoch);
           for (const w of next.waiters) w(nextResult);
         }
         return firstResult;
@@ -179,7 +256,7 @@ export const wledDriver: DeviceDriver = {
       }
     }
 
-    return sendWithRetry(baseUrl, payload, packet);
+    return sendWithRetry(strip.id, baseUrl, payload, packet, requestEpoch);
   },
 
   async queryState(

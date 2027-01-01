@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import { Camera, Check, Copy, QrCode, X } from 'lucide-react';
 import type { CustomGradientPreset, EffectBookmark, LedScene, ScheduleItem } from '../types';
 import { sanitizeQrPayload, type ValidatedQrSyncPayload } from '../utils/backup';
+import { compressGzip, decompressGzip } from '../utils/gzip';
 import { useLanguage } from '../i18n';
 
 export type QrSyncPayload = ValidatedQrSyncPayload;
@@ -43,36 +44,6 @@ function base64ToBytes(base64: string): Uint8Array {
     bytes[i] = binary.charCodeAt(i);
   }
   return bytes;
-}
-
-async function compressGzip(bytes: Uint8Array): Promise<Uint8Array | null> {
-  if (typeof CompressionStream === 'undefined') return null;
-  try {
-    const cs = new CompressionStream('gzip');
-    const writer = cs.writable.getWriter();
-    void writer.write(new Uint8Array(bytes));
-    void writer.close();
-    const res = new Response(cs.readable);
-    const buf = await res.arrayBuffer();
-    return new Uint8Array(buf);
-  } catch {
-    return null;
-  }
-}
-
-async function decompressGzip(bytes: Uint8Array): Promise<Uint8Array | null> {
-  if (typeof DecompressionStream === 'undefined') return null;
-  try {
-    const ds = new DecompressionStream('gzip');
-    const writer = ds.writable.getWriter();
-    void writer.write(new Uint8Array(bytes));
-    void writer.close();
-    const res = new Response(ds.readable);
-    const buf = await res.arrayBuffer();
-    return new Uint8Array(buf);
-  } catch {
-    return null;
-  }
 }
 
 async function encodePayload(payload: QrSyncPayload): Promise<string> {

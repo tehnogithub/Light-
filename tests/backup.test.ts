@@ -86,3 +86,23 @@ test('individual backup sanitizers reject corrupt shapes', () => {
   assert.equal(sanitizeScene({ id: '', name: 'X', color: { r: 0, g: 0, b: 0 } }), null);
   assert.equal(sanitizeSchedule({ id: '1', name: 'X', time: '7:00', action: 'on' }), null);
 });
+
+test('gzip helpers round-trip small payloads and reject oversized decompressed streams', async () => {
+  const { compressGzip, decompressGzip } = await import('../src/utils/gzip.ts');
+  const small = new TextEncoder().encode(JSON.stringify({ v: 1, p: ['scene-1'] }));
+  const compressed = await compressGzip(small);
+  assert.ok(compressed);
+  const restored = await decompressGzip(compressed!);
+  assert.deepEqual(restored, small);
+
+  // Highly compressible payload exceeding custom maxBytes limit
+  const big = new Uint8Array(4096).fill(65);
+  const bigCompressed = await compressGzip(big);
+  assert.ok(bigCompressed);
+  assert.ok(bigCompressed!.byteLength < 1024);
+  assert.equal(await decompressGzip(bigCompressed!, 1024), null);
+
+  // Corrupt gzip input fails cleanly without throwing
+  assert.equal(await decompressGzip(new Uint8Array([1, 2, 3, 4])), null);
+});
+

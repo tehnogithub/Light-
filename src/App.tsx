@@ -265,7 +265,10 @@ export default function App() {
     [strips, settingsStripId],
   );
 
-  const activeColor: RGB = primaryStrip?.color ?? { r: 255, g: 132, b: 48 };
+  const activeColor: RGB = useMemo(
+    () => primaryStrip?.color ?? { r: 255, g: 132, b: 48 },
+    [primaryStrip?.color],
+  );
   const activeBrightness = primaryStrip?.brightness ?? 78;
   const activeEffect: EffectId = primaryStrip?.effect ?? 'static';
   const activeSpeed = primaryStrip?.speed ?? 45;
@@ -300,9 +303,12 @@ export default function App() {
     );
   }, [selectedStrips, strips]);
 
+  const activeR = activeColor.r;
+  const activeG = activeColor.g;
+  const activeB = activeColor.b;
   useEffect(() => {
-    setHexDraft(rgbToHex(activeColor));
-  }, [activeColor.r, activeColor.g, activeColor.b]);
+    setHexDraft(rgbToHex({ r: activeR, g: activeG, b: activeB }));
+  }, [activeR, activeG, activeB]);
 
   useEffect(() => {
     return () => {
@@ -1978,10 +1984,6 @@ export default function App() {
       activeColor,
       activeBrightness,
       activeSpeed,
-      activeRainbowDirection,
-      activeRainbowMultCode,
-      activeMagicSubtype,
-      activeMagicEffectCode,
     ],
   );
 

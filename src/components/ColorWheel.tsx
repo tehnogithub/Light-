@@ -90,8 +90,9 @@ export const ColorWheel = memo(function ColorWheel({
   }, []);
 
   // Derive knob position directly without an extra effect render
+  const { r: colorR, g: colorG, b: colorB } = color;
   const knobPos = useMemo(() => {
-    const hsv = rgbToHsv(color);
+    const hsv = rgbToHsv({ r: colorR, g: colorG, b: colorB });
     const radius = size / 2 - 4;
     const angle = (hsv.h * Math.PI) / 180;
     const r = hsv.s * radius;
@@ -99,7 +100,7 @@ export const ColorWheel = memo(function ColorWheel({
       x: size / 2 + Math.cos(angle) * r,
       y: size / 2 + Math.sin(angle) * r,
     };
-  }, [color.r, color.g, color.b, size]);
+  }, [colorR, colorG, colorB, size]);
 
   const pickColor = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
