@@ -8,7 +8,11 @@ import {VitePWA} from 'vite-plugin-pwa';
 export default defineConfig(() => {
   const now = new Date();
   const appVersion = `${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, '0')}.${String(now.getDate()).padStart(2, '0')}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
+  const basePath = process.env.VITE_BASE_PATH || '/';
+  const useCredentials = process.env.VITE_DISABLE_USE_CREDENTIALS !== 'true';
+  const pwaDevEnabled = process.env.VITE_PWA_DEV === 'true';
   return {
+    base: basePath,
     define: {
       __APP_VERSION__: JSON.stringify(appVersion),
     },
@@ -18,7 +22,7 @@ export default defineConfig(() => {
       VitePWA({
         registerType: 'autoUpdate',
         manifest: false,
-        useCredentials: true,
+        useCredentials,
         includeAssets: [
           'manifest.webmanifest',
           'icon.svg',
@@ -32,8 +36,7 @@ export default defineConfig(() => {
           clientsClaim: true,
           cleanupOutdatedCaches: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          globIgnores: ['**/assets/aistudio/**'],
-          navigateFallback: '/index.html',
+          navigateFallback: `${basePath}index.html`,
           navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
             {
@@ -67,7 +70,7 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
+          enabled: pwaDevEnabled,
           type: 'module',
         },
       }),

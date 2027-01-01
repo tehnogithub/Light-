@@ -23,7 +23,10 @@ export const WLED_CAPABILITIES: DriverCapabilities = {
   rgbOrder: false, // Configured inside WLED firmware
 };
 
-const pendingByDevice = new Map<string, { payload: WledStatePayload; waiters: Array<(r: DriverSendResult) => void> }>();
+const pendingByDevice = new Map<
+  string,
+  { payload: WledStatePayload; packet: EncodedPacket; waiters: Array<(r: DriverSendResult) => void> }
+>();
 const inFlightDevices = new Set<string>();
 
 async function postWledStateOnce(
@@ -136,23 +139,24 @@ export const wledDriver: DeviceDriver = {
           const existing = pendingByDevice.get(queueKey);
           if (existing) {
             existing.payload = payload;
+            existing.packet = packet;
             existing.waiters.push(resolve);
           } else {
-            pendingByDevice.set(queueKey, { payload, waiters: [resolve] });
+            pendingByDevice.set(queueKey, { payload, packet, waiters: [resolve] });
           }
         });
       }
 
       inFlightDevices.add(queueKey);
       try {
-        let result = await sendWithRetry(baseUrl, payload, packet);
+        const firstResult = await sendWithRetry(baseUrl, payload, packet);
         while (pendingByDevice.has(queueKey)) {
           const next = pendingByDevice.get(queueKey)!;
           pendingByDevice.delete(queueKey);
-          result = await sendWithRetry(baseUrl, next.payload, packet);
-          for (const w of next.waiters) w(result);
+          const nextResult = await sendWithRetry(baseUrl, next.payload, next.packet);
+          for (const w of next.waiters) w(nextResult);
         }
-        return result;
+        return firstResult;
       } finally {
         inFlightDevices.delete(queueKey);
       }

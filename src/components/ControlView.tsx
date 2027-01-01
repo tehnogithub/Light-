@@ -1,30 +1,16 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo } from 'react';
 import {
   ArrowLeft,
-  ArrowLeftRight,
-  Bookmark,
   Check,
-  ChevronDown,
-  ChevronUp,
   Copy,
-  Download,
   Gauge,
   Link2,
-  Lock,
-  Minimize2,
   Maximize2,
-  Moon,
-  Pencil,
-  Plus,
+  Minimize2,
   Power,
-  QrCode,
-  Search,
   Settings2,
   Sparkles,
   Sun,
-  Trash2,
-  Upload,
-  X,
 } from 'lucide-react';
 import type {
   AppTab,
@@ -32,44 +18,24 @@ import type {
   EffectId,
   IdealMultMode,
   LedStrip,
-  ProtocolSpec,
   RGB,
   RainbowDirection,
   SleepTimerState,
 } from '../types';
-import {
-  COLOR_SWATCHES,
-  EFFECT_LIST,
-  IDEAL_MULT_EFFECTS,
-  MAGIC_CLASSIC_EFFECTS,
-  PROTOCOL_SPECS,
-  WHITE_PRESETS,
-} from '../protocols/encoders';
+import { EFFECT_LIST, PROTOCOL_SPECS } from '../protocols/encoders';
 import { isVirtualStrip, summarizeGroupCapabilities } from '../drivers/registry';
 import { rgbCss } from '../utils/color';
-import { formatHexByte } from '../utils/storage';
-import {
-  EFFECT_LABELS,
-  IDEAL_MULT_LABELS,
-  MAGIC_CLASSIC_LABELS,
-  SWATCH_LABELS,
-  WHITE_LABELS,
-  localizeDefaultText,
-  useLanguage,
-} from '../i18n';
-import { ColorWheel } from './ColorWheel';
+import { EFFECT_LABELS, localizeDefaultText, useLanguage } from '../i18n';
 import { StripVisualizer } from './StripVisualizer';
+import { ColorControlCard } from './control/ColorControlCard';
+import { RainbowWavePanel } from './control/RainbowWavePanel';
+import {
+  ControlPacketPreview,
+  QuickSleepTimerStrip,
+  type LiveTranslationItem,
+} from './control/ControlExtras';
 
-export interface LiveTranslationItem {
-  key: string;
-  protocol: LedStrip['protocol'];
-  label: string;
-  spec: ProtocolSpec;
-  hex: string;
-  encrypted: boolean;
-  isWifi?: boolean;
-  endpointLabel?: string;
-}
+export type { LiveTranslationItem };
 
 interface ControlViewProps {
   strips: LedStrip[];
@@ -132,13 +98,6 @@ interface ControlViewProps {
 
 const BRIGHTNESS_PRESETS = [10, 30, 65, 100];
 
-function formatTimerShort(totalSec: number): string {
-  const safe = Math.max(0, Math.floor(totalSec));
-  const m = Math.floor(safe / 60);
-  const s = safe % 60;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-}
-
 export function ControlView({
   strips,
   selectedStrips,
@@ -198,14 +157,6 @@ export function ControlView({
   onCancelSleepTimer,
 }: ControlViewProps) {
   const { lang, t } = useLanguage();
-  const presetFileInputRef = useRef<HTMLInputElement | null>(null);
-  const presetsOnlyFileInputRef = useRef<HTMLInputElement | null>(null);
-  const [showFirmwareTuning, setShowFirmwareTuning] = useState(false);
-  const [showBookmarkCreator, setShowBookmarkCreator] = useState(false);
-  const [bookmarkName, setBookmarkName] = useState('');
-  const [bookmarkQuery, setBookmarkQuery] = useState('');
-  const [editingBookmarkId, setEditingBookmarkId] = useState<string | null>(null);
-  const [editingBookmarkName, setEditingBookmarkName] = useState('');
 
   const offlineSelectedReal = useMemo(
     () => selectedStrips.filter((s) => !isVirtualStrip(s) && !s.connected),
@@ -218,8 +169,7 @@ export function ControlView({
     [selectedStrips],
   );
   const supportsProtocolCodes = groupSummary.any.magicSubtypes || groupSummary.any.multEffect;
-  const hasRainbowDirectionSupport =
-    groupSummary.any.magicSubtypes || groupSummary.any.multEffect;
+  const hasRainbowDirectionSupport = supportsProtocolCodes;
 
   const rooms = useMemo(
     () => Array.from(new Set(strips.map((s) => s.room.trim()).filter((r) => r.length > 0))),
@@ -253,55 +203,10 @@ export function ControlView({
     return labels.join(' · ');
   }, [selectedStrips, lang, t]);
 
-  const activeBleProtocols = useMemo(
-    () => new Set(selectedStrips.filter((s) => s.connectionType !== 'wifi').map((s) => s.protocol)),
-    [selectedStrips],
-  );
-  const protocolBookmarks =
-    activeBleProtocols.size === 0
-      ? []
-      : effectBookmarks.filter(
-          (b) =>
-            activeBleProtocols.has(b.protocol) ||
-            ((b.protocol === 'magic' || b.protocol === 'lotus') &&
-              (activeBleProtocols.has('magic') || activeBleProtocols.has('lotus'))),
-        );
-  const visibleBookmarks = bookmarkQuery.trim()
-    ? protocolBookmarks.filter((b) =>
-        b.name.toLowerCase().includes(bookmarkQuery.trim().toLowerCase()),
-      )
-    : protocolBookmarks;
-
-  const handleStepMagicCode = (delta: number) => {
-    const min = activeMagicSubtype === 6 ? 0x00 : 0x87;
-    const max = activeMagicSubtype === 6 ? 0xd4 : 0x96;
-    let next = activeMagicEffectCode + delta;
-    if (next > max) next = min;
-    if (next < min) next = max;
-    onMagicEffectCodeChange(next);
-  };
-
-  const handleBookmarkSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = bookmarkName.trim();
-    if (!trimmed) return;
-    onSaveBookmark(trimmed);
-    setBookmarkName('');
-    setShowBookmarkCreator(false);
-  };
-
-  const handleBookmarkRenameSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = editingBookmarkName.trim();
-    if (!editingBookmarkId || !trimmed) return;
-    onRenameBookmark(editingBookmarkId, trimmed);
-    setEditingBookmarkId(null);
-    setEditingBookmarkName('');
-  };
+  const disabled = selectedStrips.length === 0;
 
   return (
     <div className="space-y-6">
-      {/* App-style back bar for single strip or group */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
           <button
@@ -320,9 +225,7 @@ export function ControlView({
                   ? t(`Группа (${selectedStrips.length})`, `Group (${selectedStrips.length})`)
                   : t('Лента не выбрана', 'No strip selected')}
             </h1>
-            <p className="text-xs text-slate-400 truncate">
-              {selectedSubtitle}
-            </p>
+            <p className="text-xs text-slate-400 truncate">{selectedSubtitle}</p>
           </div>
         </div>
 
@@ -377,7 +280,7 @@ export function ControlView({
 
           <button
             type="button"
-            disabled={selectedStrips.length === 0}
+            disabled={disabled}
             onClick={() => onMasterPower(!anySelectedOn)}
             className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-colors whitespace-nowrap disabled:opacity-40 ${
               anySelectedOn
@@ -430,7 +333,6 @@ export function ControlView({
         </div>
       )}
 
-      {/* Quick strip switcher / group selector bar */}
       {strips.length > 1 && (
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -475,137 +377,26 @@ export function ControlView({
         </div>
       )}
 
-      {/* Live Strip Visualizer */}
       {!compactMode && (
         <div className="rounded-2xl border border-white/[0.08] bg-[#12151D] p-5">
           <StripVisualizer strips={selectedStrips} />
         </div>
       )}
 
-      {/* 2-Column Main Controls */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        <div className="lg:col-span-6 rounded-2xl border border-white/[0.08] bg-[#12151D] p-5 sm:p-6 flex flex-col justify-between gap-6">
-          <div className="flex items-center justify-between gap-4">
-            <h2 className="text-sm font-semibold text-slate-200">{t('Цвет свечения', 'Color')}</h2>
-            <div className="flex items-center gap-2">
-              <span
-                className="w-4 h-4 rounded-full border border-white/25"
-                style={{ backgroundColor: rgbCss(activeColor) }}
-              />
-              <input
-                type="text"
-                value={hexDraft}
-                onChange={(e) => onHexCommit(e.target.value)}
-                aria-label={t('HEX код цвета', 'HEX color code')}
-                className="w-[82px] bg-[#0B0D12] border border-white/[0.1] rounded-md px-2 py-1 font-mono text-xs text-slate-200 tabular-nums focus:border-white/30 focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <ColorWheel
-            color={activeColor}
-            brightness={activeBrightness}
-            power={anySelectedOn}
-            onChange={onColorChange}
-            size={252}
-          />
-
-          <div className="space-y-4">
-            <div className="grid grid-cols-8 gap-2">
-              {COLOR_SWATCHES.map((swatch) => {
-                const label =
-                  lang === 'en'
-                    ? (SWATCH_LABELS[swatch.name]?.en ?? swatch.name)
-                    : swatch.name;
-                const isActive =
-                  swatch.rgb.r === activeColor.r &&
-                  swatch.rgb.g === activeColor.g &&
-                  swatch.rgb.b === activeColor.b &&
-                  activeEffect === 'static';
-                return (
-                  <button
-                    key={swatch.name}
-                    type="button"
-                    title={label}
-                    aria-label={label}
-                    disabled={selectedStrips.length === 0}
-                    onClick={() => onColorChange(swatch.rgb)}
-                    className={`aspect-square rounded-full transition-transform hover:scale-110 ${
-                      isActive ? 'ring-2 ring-white ring-offset-2 ring-offset-[#12151D]' : ''
-                    }`}
-                    style={{ backgroundColor: rgbCss(swatch.rgb) }}
-                  />
-                );
-              })}
-            </div>
-
-            <div className="grid grid-cols-4 gap-2">
-              {WHITE_PRESETS.map((wp) => {
-                const label =
-                  lang === 'en' ? (WHITE_LABELS[wp.kelvin]?.en ?? wp.label) : wp.label;
-                return (
-                  <button
-                    key={wp.kelvin}
-                    type="button"
-                    disabled={selectedStrips.length === 0}
-                    onClick={() => onColorChange(wp.rgb)}
-                    className="rounded-lg border border-white/[0.08] bg-[#0B0D12] px-2 py-2 text-center hover:border-white/[0.2] transition-colors disabled:opacity-40"
-                  >
-                    <div
-                      className="mx-auto mb-1.5 h-1.5 w-8 rounded-full"
-                      style={{ backgroundColor: rgbCss(wp.rgb) }}
-                    />
-                    <div className="text-[11px] font-medium text-slate-200">{label}</div>
-                    <div className="text-[10px] font-mono tabular-nums text-slate-500">
-                      {wp.kelvin}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Saved favorite colors */}
-            <div className="pt-2 border-t border-white/[0.06] space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-500">{t('Избранные цвета', 'Favorite colors')}</span>
-                <button
-                  type="button"
-                  onClick={onSaveFavoriteColor}
-                  className="inline-flex items-center gap-1 text-slate-300 hover:text-white transition-colors"
-                >
-                  <Plus className="w-3 h-3" />
-                  <span>{t('Сохранить текущий', 'Save current')}</span>
-                </button>
-              </div>
-              {favoriteColors.length > 0 && (
-                <div className="flex flex-wrap gap-2">
-                  {favoriteColors.map((fav, idx) => (
-                    <div key={`${fav.r}-${fav.g}-${fav.b}-${idx}`} className="relative group">
-                      <button
-                        type="button"
-                        onClick={() => onColorChange(fav)}
-                        aria-label={t(
-                          `Применить избранный цвет RGB(${fav.r}, ${fav.g}, ${fav.b})`,
-                          `Apply favorite RGB(${fav.r}, ${fav.g}, ${fav.b})`,
-                        )}
-                        className="w-7 h-7 rounded-full border border-white/20 hover:scale-110 transition-transform"
-                        style={{ backgroundColor: rgbCss(fav) }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => onRemoveFavoriteColor(idx)}
-                        aria-label={t('Удалить из избранного', 'Remove favorite')}
-                        className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-[#0B0D12] border border-white/25 text-slate-300 hidden group-hover:flex items-center justify-center"
-                      >
-                        <X className="w-2.5 h-2.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+        <ColorControlCard
+          activeColor={activeColor}
+          activeBrightness={activeBrightness}
+          activeEffect={activeEffect}
+          anySelectedOn={anySelectedOn}
+          hexDraft={hexDraft}
+          favoriteColors={favoriteColors}
+          disabled={disabled}
+          onColorChange={onColorChange}
+          onHexCommit={onHexCommit}
+          onSaveFavoriteColor={onSaveFavoriteColor}
+          onRemoveFavoriteColor={onRemoveFavoriteColor}
+        />
 
         <div className="lg:col-span-6 flex flex-col gap-6">
           <div className="rounded-2xl border border-white/[0.08] bg-[#12151D] p-5 sm:p-6 space-y-6">
@@ -625,7 +416,7 @@ export function ControlView({
                 min={1}
                 max={100}
                 value={activeBrightness}
-                disabled={selectedStrips.length === 0}
+                disabled={disabled}
                 onChange={(e) => onBrightnessChange(Number(e.target.value))}
                 className="studio-slider w-full disabled:opacity-40"
                 style={{
@@ -639,7 +430,7 @@ export function ControlView({
                     <button
                       key={val}
                       type="button"
-                      disabled={selectedStrips.length === 0}
+                      disabled={disabled}
                       onClick={() => onBrightnessChange(val)}
                       className={`py-1.5 rounded-lg text-xs font-mono tabular-nums border transition-colors disabled:opacity-40 ${
                         isActive
@@ -694,7 +485,7 @@ export function ControlView({
                     <button
                       key={eff.id}
                       type="button"
-                      disabled={selectedStrips.length === 0}
+                      disabled={disabled}
                       onClick={() => onEffectChange(eff.id)}
                       className={`px-3 py-2.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap disabled:opacity-40 ${
                         isActive
@@ -725,7 +516,7 @@ export function ControlView({
                 min={1}
                 max={100}
                 value={activeSpeed}
-                disabled={selectedStrips.length === 0 || activeEffect === 'static'}
+                disabled={disabled || activeEffect === 'static'}
                 onChange={(e) => onSpeedChange(Number(e.target.value))}
                 className="studio-slider w-full disabled:opacity-35"
                 style={{
@@ -742,499 +533,35 @@ export function ControlView({
               )}
 
               {activeEffect === 'rainbow-wave' && supportsProtocolCodes && (
-                <div className="mt-2 rounded-xl border border-white/[0.1] bg-[#0B0D12] p-4 space-y-4">
-                  <div className="space-y-1">
-                    <div className="inline-flex items-center gap-2 text-xs font-semibold text-slate-100">
-                      <ArrowLeftRight className="w-3.5 h-3.5 text-sky-400" />
-                      <span>{t('Пресет «Волна радуги»', 'Rainbow Wave preset')}</span>
-                    </div>
-                    <p className="text-[11px] leading-relaxed text-slate-400">
-                      {t(
-                        'Сплошной поток цветов без пробелов с выбором направления. Команда записывается в контроллер — после закрытия приложения ничего не сбивается.',
-                        'Seamless color stream with direction control. Stored directly in the controller so nothing resets when you close the app.',
-                      )}
-                    </p>
-                  </div>
-
-                  {/* Everyday direction controls */}
-                  {hasRainbowDirectionSupport && (
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        disabled={selectedStrips.length === 0}
-                        onClick={() => onRainbowDirectionChange('rtl')}
-                        className={`px-3 py-2 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap disabled:opacity-40 ${
-                          activeRainbowDirection === 'rtl'
-                            ? 'bg-slate-100 border-slate-100 text-[#0B0D12]'
-                            : 'bg-[#12151D] border-white/[0.08] text-slate-300 hover:border-white/[0.2] hover:text-white'
-                        }`}
-                      >
-                        {t('← Справа налево', '← Right to left')}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={selectedStrips.length === 0}
-                        onClick={() => onRainbowDirectionChange('ltr')}
-                        className={`px-3 py-2 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap disabled:opacity-40 ${
-                          activeRainbowDirection === 'ltr'
-                            ? 'bg-slate-100 border-slate-100 text-[#0B0D12]'
-                            : 'bg-[#12151D] border-white/[0.08] text-slate-300 hover:border-white/[0.2] hover:text-white'
-                        }`}
-                      >
-                        {t('Слева направо →', 'Left to right →')}
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Quick Magic Lantern / MELK mode stepper */}
-                  {hasSelectedMagic && (
-                    <div className="flex items-center justify-between gap-2 pt-1">
-                      <button
-                        type="button"
-                        disabled={selectedStrips.length === 0}
-                        onClick={() => handleStepMagicCode(-1)}
-                        className="px-3 py-1.5 rounded-lg text-xs font-medium border border-white/[0.1] bg-[#12151D] text-slate-200 hover:border-white/[0.25] disabled:opacity-40 whitespace-nowrap"
-                      >
-                        {t('← Пред.', '← Prev')}
-                      </button>
-                      <span className="font-mono text-[11px] text-slate-300 tabular-nums text-center truncate">
-                        0x0{activeMagicSubtype} · {formatHexByte(activeMagicEffectCode)}
-                      </span>
-                      <button
-                        type="button"
-                        disabled={selectedStrips.length === 0}
-                        onClick={() => handleStepMagicCode(1)}
-                        className="px-3 py-1.5 rounded-lg text-xs font-medium border border-white/[0.1] bg-[#12151D] text-slate-200 hover:border-white/[0.25] disabled:opacity-40 whitespace-nowrap"
-                      >
-                        {t('След. →', 'Next →')}
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Named Effect Code Bookmarks with inline rename */}
-                  <div className="space-y-2 pt-2 border-t border-white/[0.06]">
-                    <div className="flex items-center justify-between gap-2 text-[11px]">
-                      <span className="inline-flex items-center gap-1.5 text-slate-400">
-                        <Bookmark className="w-3 h-3" />
-                        <span>{t('Закладки кодов', 'Code bookmarks')}</span>
-                      </span>
-                      <button
-                        type="button"
-                        disabled={selectedStrips.length === 0}
-                        onClick={() => setShowBookmarkCreator((v) => !v)}
-                        className="inline-flex items-center gap-1 text-slate-300 hover:text-white disabled:opacity-40 transition-colors"
-                      >
-                        <Plus className="w-3 h-3" />
-                        <span>{t('Сохранить код', 'Save code')}</span>
-                      </button>
-                    </div>
-
-                    {showBookmarkCreator && (
-                      <form onSubmit={handleBookmarkSubmit} className="flex items-center gap-2">
-                        <input
-                          type="text"
-                          required
-                          value={bookmarkName}
-                          onChange={(e) => setBookmarkName(e.target.value)}
-                          placeholder={
-                            hasSelectedMagic
-                              ? t(
-                                  `Например, Радуга ${activeRainbowDirection === 'rtl' ? '←' : '→'} ${formatHexByte(activeMagicEffectCode)}`,
-                                  `e.g. Rainbow ${activeRainbowDirection === 'rtl' ? '←' : '→'} ${formatHexByte(activeMagicEffectCode)}`,
-                                )
-                              : t(`Например, Волна #${activeRainbowMultCode}`, `e.g. Wave #${activeRainbowMultCode}`)
-                          }
-                          className="flex-1 min-w-0 rounded-lg border border-white/[0.12] bg-[#12151D] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-600 focus:border-white/30 focus:outline-none"
-                        />
-                        <button
-                          type="submit"
-                          className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 text-[#0B0D12] hover:bg-white transition-colors shrink-0"
-                        >
-                          OK
-                        </button>
-                      </form>
-                    )}
-
-                    {protocolBookmarks.length >= 3 && (
-                      <div className="relative">
-                        <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" />
-                        <input
-                          type="text"
-                          value={bookmarkQuery}
-                          onChange={(e) => setBookmarkQuery(e.target.value)}
-                          placeholder={t('Поиск по закладкам', 'Search bookmarks')}
-                          className="w-full rounded-lg border border-white/[0.08] bg-[#12151D] pl-8 pr-3 py-1.5 text-[11px] text-slate-200 placeholder:text-slate-600 focus:border-white/25 focus:outline-none"
-                        />
-                      </div>
-                    )}
-
-                    {visibleBookmarks.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {visibleBookmarks.map((bm) => {
-                          const codeTag =
-                            bm.protocol === 'ideal-t2'
-                              ? `#${bm.idealMultCode ?? 9}`
-                              : `0x0${bm.magicModeSubtype ?? 3}/${formatHexByte(bm.magicEffectCode ?? 0x8a)}`;
-                          const isRenaming = editingBookmarkId === bm.id;
-
-                          if (isRenaming) {
-                            return (
-                              <form
-                                key={bm.id}
-                                onSubmit={handleBookmarkRenameSubmit}
-                                className="inline-flex items-center gap-1 rounded-lg border border-white/[0.2] bg-[#12151D] p-1"
-                              >
-                                <input
-                                  type="text"
-                                  required
-                                  value={editingBookmarkName}
-                                  onChange={(e) => setEditingBookmarkName(e.target.value)}
-                                  className="w-32 bg-[#0B0D12] rounded px-2 py-0.5 text-[11px] text-slate-100 focus:outline-none"
-                                />
-                                <button
-                                  type="submit"
-                                  className="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-[#0B0D12]"
-                                >
-                                  OK
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingBookmarkId(null)}
-                                  className="p-0.5 text-slate-400 hover:text-white"
-                                >
-                                  <X className="w-3 h-3" />
-                                </button>
-                              </form>
-                            );
-                          }
-
-                          return (
-                            <div
-                              key={bm.id}
-                              className="inline-flex items-center rounded-lg border border-white/[0.1] bg-[#12151D] overflow-hidden"
-                            >
-                              <button
-                                type="button"
-                                disabled={selectedStrips.length === 0}
-                                onClick={() => onApplyBookmark(bm)}
-                                className="px-2.5 py-1.5 text-[11px] font-medium text-slate-200 hover:bg-white/[0.06] transition-colors flex items-center gap-1.5 disabled:opacity-40"
-                              >
-                                <span>{bm.name}</span>
-                                <span className="font-mono text-[10px] text-slate-500">{codeTag}</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEditingBookmarkId(bm.id);
-                                  setEditingBookmarkName(bm.name);
-                                }}
-                                aria-label={t(`Переименовать закладку ${bm.name}`, `Rename bookmark ${bm.name}`)}
-                                className="px-1.5 py-1.5 text-slate-500 hover:text-slate-100 hover:bg-white/[0.06] transition-colors border-l border-white/[0.06]"
-                              >
-                                <Pencil className="w-3 h-3" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onDeleteBookmark(bm.id)}
-                                aria-label={t(`Удалить закладку ${bm.name}`, `Delete bookmark ${bm.name}`)}
-                                className="px-1.5 py-1.5 text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors border-l border-white/[0.06]"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                              </button>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Collapsible Firmware / Code Tuning Spoiler */}
-                  {(hasSelectedMagic || hasSelectedIdealT2) && (
-                    <div className="rounded-lg border border-white/[0.08] bg-[#12151D] overflow-hidden">
-                      <button
-                        type="button"
-                        aria-expanded={showFirmwareTuning}
-                        onClick={() => setShowFirmwareTuning((v) => !v)}
-                        className="w-full px-3 py-2 flex items-center justify-between gap-2 text-[11px] font-medium text-slate-300 hover:text-white hover:bg-white/[0.03] transition-colors"
-                      >
-                        <span className="truncate">
-                          {t('Настройка прошивки / подбор кода', 'Firmware tuning / code finder')}{' '}
-                          <span className="font-mono text-slate-500 ml-1">
-                            {hasSelectedMagic
-                              ? `0x0${activeMagicSubtype} · ${formatHexByte(activeMagicEffectCode)}`
-                              : `MULT #${activeRainbowMultCode}`}
-                          </span>
-                        </span>
-                        {showFirmwareTuning ? (
-                          <ChevronUp className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                        ) : (
-                          <ChevronDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                        )}
-                      </button>
-
-                      {showFirmwareTuning && (
-                        <div className="px-3 pb-3 pt-2 space-y-3 border-t border-white/[0.06]">
-                          {hasSelectedMagic && (
-                            <div className="space-y-3">
-                              <div className="space-y-1.5">
-                                <div className="flex items-center justify-between text-[11px] text-slate-400">
-                                  <span>Magic Lantern / MELK (Lotus)</span>
-                                  <span className="font-mono text-slate-200">
-                                    {t(`тип 0x0${activeMagicSubtype} · код ${formatHexByte(activeMagicEffectCode)}`, `type 0x0${activeMagicSubtype} · code ${formatHexByte(activeMagicEffectCode)}`)}
-                                  </span>
-                                </div>
-                                <div className="grid grid-cols-2 gap-1.5">
-                                  <button
-                                    type="button"
-                                    disabled={selectedStrips.length === 0}
-                                    onClick={() => onMagicSubtypeChange(3)}
-                                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium border transition-colors disabled:opacity-40 ${
-                                      activeMagicSubtype === 3
-                                        ? 'bg-slate-100 border-slate-100 text-[#0B0D12]'
-                                        : 'bg-[#0B0D12] border-white/[0.08] text-slate-300 hover:border-white/[0.2]'
-                                    }`}
-                                  >
-                                    {t('0x03 · 7 цв. градиент', '0x03 · 7-color gradient')}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={selectedStrips.length === 0}
-                                    onClick={() => onMagicSubtypeChange(6)}
-                                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium border transition-colors disabled:opacity-40 ${
-                                      activeMagicSubtype === 6
-                                        ? 'bg-sky-500/25 border-sky-400/60 text-sky-100'
-                                        : 'bg-[#0B0D12] border-white/[0.08] text-slate-300 hover:border-white/[0.2]'
-                                    }`}
-                                  >
-                                    {t('0x06 · адресные IC', '0x06 · addressable IC')}
-                                  </button>
-                                </div>
-                              </div>
-
-                              {activeMagicSubtype === 3 && (
-                                <div className="grid grid-cols-2 gap-1.5">
-                                  {MAGIC_CLASSIC_EFFECTS.map((eff) => {
-                                    const label =
-                                      lang === 'en'
-                                        ? (MAGIC_CLASSIC_LABELS[eff.code]?.en ?? eff.label)
-                                        : (MAGIC_CLASSIC_LABELS[eff.code]?.ru ?? eff.label);
-                                    return (
-                                      <button
-                                        key={eff.code}
-                                        type="button"
-                                        disabled={selectedStrips.length === 0}
-                                        onClick={() => onMagicEffectCodeChange(eff.code)}
-                                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left transition-colors tabular-nums disabled:opacity-40 ${
-                                          activeMagicEffectCode === eff.code
-                                            ? 'bg-sky-500/25 border-sky-400/60 text-sky-100'
-                                            : 'bg-[#0B0D12] border-white/[0.08] text-slate-300 hover:border-white/[0.2] hover:text-white'
-                                        }`}
-                                      >
-                                        <span className="font-mono text-[10px] opacity-75 mr-1">
-                                          {formatHexByte(eff.code)}
-                                        </span>
-                                        {label}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              )}
-
-                              <div className="space-y-2">
-                                <div className="flex items-center justify-between gap-2">
-                                  <button
-                                    type="button"
-                                    disabled={selectedStrips.length === 0}
-                                    onClick={() =>
-                                      onMagicEffectCodeChange(
-                                        Math.max(activeMagicSubtype === 6 ? 0 : 0x80, activeMagicEffectCode - 1),
-                                      )
-                                    }
-                                    className="px-3 py-1.5 rounded-lg text-xs font-medium border border-white/[0.12] bg-[#0B0D12] text-slate-200 hover:border-white/[0.25] disabled:opacity-40"
-                                  >
-                                    {t('− Код', '− Code')}
-                                  </button>
-                                  <span className="font-mono text-xs text-slate-100 tabular-nums">
-                                    {formatHexByte(activeMagicEffectCode)} ({activeMagicEffectCode})
-                                  </span>
-                                  <button
-                                    type="button"
-                                    disabled={selectedStrips.length === 0}
-                                    onClick={() =>
-                                      onMagicEffectCodeChange(
-                                        Math.min(activeMagicSubtype === 6 ? 0xd4 : 0xff, activeMagicEffectCode + 1),
-                                      )
-                                    }
-                                    className="px-3 py-1.5 rounded-lg text-xs font-medium border border-white/[0.12] bg-[#0B0D12] text-slate-200 hover:border-white/[0.25] disabled:opacity-40"
-                                  >
-                                    {t('Код +', 'Code +')}
-                                  </button>
-                                </div>
-                                <input
-                                  type="range"
-                                  min={activeMagicSubtype === 6 ? 0 : 0x80}
-                                  max={activeMagicSubtype === 6 ? 0xd4 : 0xff}
-                                  value={Math.min(
-                                    activeMagicSubtype === 6 ? 0xd4 : 0xff,
-                                    Math.max(activeMagicSubtype === 6 ? 0 : 0x80, activeMagicEffectCode),
-                                  )}
-                                  disabled={selectedStrips.length === 0}
-                                  onChange={(e) => onMagicEffectCodeChange(Number(e.target.value))}
-                                  className="w-full accent-sky-400"
-                                />
-                                <p className="text-[11px] leading-relaxed text-slate-400">
-                                  {activeMagicSubtype === 6
-                                    ? t(
-                                        'В режиме 0x06 кнопки ← / → тоже шагают на соседний код. Найдя нужный эффект, сохраните его в «Закладки кодов» выше.',
-                                        'In 0x06 mode, ← / → also step to adjacent codes. Save your favorite code in Bookmarks above.',
-                                      )
-                                    : t(
-                                        'По умолчанию стоит 0x8A (плавный градиент 7 цветов). Для адресных лент переключитесь на «0x06 · адресные IC».',
-                                        'Defaults to 0x8A (smooth 7-color gradient). Switch to "0x06 · addressable IC" for pixel strips.',
-                                      )}
-                                </p>
-                              </div>
-                            </div>
-                          )}
-
-                          {hasSelectedIdealT2 && (
-                            <div className="space-y-3 pt-2 border-t border-white/[0.06] first:pt-0 first:border-t-0">
-                              <div className="space-y-1.5">
-                                <div className="text-[11px] text-slate-400">
-                                  {t('Формат команды (ideal LED+ T2)', 'Command format (ideal LED+ T2)')}
-                                </div>
-                                <div className="grid grid-cols-2 gap-1.5">
-                                  <button
-                                    type="button"
-                                    disabled={selectedStrips.length === 0}
-                                    onClick={() => onRainbowFormatChange('short')}
-                                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium border transition-colors disabled:opacity-40 ${
-                                      activeIdealMultMode === 'short'
-                                        ? 'bg-slate-100 border-slate-100 text-[#0B0D12]'
-                                        : 'bg-[#0B0D12] border-white/[0.08] text-slate-300 hover:border-white/[0.2]'
-                                    }`}
-                                  >
-                                    {t('07 MULT (стандарт)', '07 MULT (standard)')}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={selectedStrips.length === 0}
-                                    onClick={() => onRainbowFormatChange('palette')}
-                                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium border transition-colors disabled:opacity-40 ${
-                                      activeIdealMultMode === 'palette'
-                                        ? 'bg-sky-500/25 border-sky-400/60 text-sky-100'
-                                        : 'bg-[#0B0D12] border-white/[0.08] text-slate-300 hover:border-white/[0.2]'
-                                    }`}
-                                  >
-                                    {t('10 MULT + палитра', '10 MULT + palette')}
-                                  </button>
-                                </div>
-                              </div>
-
-                              <div className="space-y-2">
-                                <div className="flex items-center justify-between text-[11px] text-slate-400">
-                                  <span>{t('Режим ленты (для кругового перехода — #9)', 'Strip mode (#9 for circular gradient)')}</span>
-                                  <span className="font-mono text-slate-200">MULT #{activeRainbowMultCode}</span>
-                                </div>
-                                <div className="grid grid-cols-2 gap-1.5">
-                                  {IDEAL_MULT_EFFECTS.map((eff) => {
-                                    const label =
-                                      lang === 'en'
-                                        ? (IDEAL_MULT_LABELS[eff.code]?.en ?? eff.label)
-                                        : (IDEAL_MULT_LABELS[eff.code]?.ru ?? eff.label);
-                                    return (
-                                      <button
-                                        key={eff.code}
-                                        type="button"
-                                        disabled={selectedStrips.length === 0}
-                                        onClick={() => onRainbowMultCodeChange(eff.code)}
-                                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium border text-left transition-colors tabular-nums disabled:opacity-40 ${
-                                          activeRainbowMultCode === eff.code
-                                            ? 'bg-sky-500/25 border-sky-400/60 text-sky-100'
-                                            : 'bg-[#0B0D12] border-white/[0.08] text-slate-300 hover:border-white/[0.2] hover:text-white'
-                                        }`}
-                                      >
-                                        #{eff.code} {label}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  <div className="pt-2 border-t border-white/[0.06] flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={onOpenQrSync}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-sky-500/15 text-sky-100 border border-sky-400/25 hover:bg-sky-500/25 transition-colors whitespace-nowrap"
-                    >
-                      <QrCode className="w-3.5 h-3.5" />
-                      <span>{t('QR-перенос', 'QR transfer')}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onExportPresets}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white/[0.08] text-slate-100 hover:bg-white/[0.14] transition-colors whitespace-nowrap"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>{t('Пресеты JSON', 'Export presets')}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => presetsOnlyFileInputRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-white/[0.12] text-slate-300 hover:text-white hover:border-white/[0.25] transition-colors whitespace-nowrap"
-                    >
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>{t('Импорт пресетов', 'Import presets')}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onExportBackup}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-white/[0.06] text-slate-300 hover:bg-white/[0.12] transition-colors whitespace-nowrap"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>{t('Весь бэкап', 'Full backup')}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => presetFileInputRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-white/[0.1] text-slate-400 hover:text-white hover:border-white/[0.25] transition-colors whitespace-nowrap"
-                    >
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>{t('Загрузить бэкап', 'Load backup')}</span>
-                    </button>
-                    <input
-                      ref={presetsOnlyFileInputRef}
-                      type="file"
-                      accept="application/json,.json"
-                      className="hidden"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) onImportPresets(file);
-                        e.target.value = '';
-                      }}
-                    />
-                    <input
-                      ref={presetFileInputRef}
-                      type="file"
-                      accept="application/json,.json"
-                      className="hidden"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) onImportBackup(file);
-                        e.target.value = '';
-                      }}
-                    />
-                  </div>
-                </div>
+                <RainbowWavePanel
+                  selectedStrips={selectedStrips}
+                  activeRainbowDirection={activeRainbowDirection}
+                  activeRainbowMultCode={activeRainbowMultCode}
+                  activeIdealMultMode={activeIdealMultMode}
+                  activeMagicSubtype={activeMagicSubtype}
+                  activeMagicEffectCode={activeMagicEffectCode}
+                  hasSelectedIdealT2={hasSelectedIdealT2}
+                  hasSelectedMagic={hasSelectedMagic}
+                  hasRainbowDirectionSupport={hasRainbowDirectionSupport}
+                  effectBookmarks={effectBookmarks}
+                  onRainbowDirectionChange={onRainbowDirectionChange}
+                  onRainbowMultCodeChange={onRainbowMultCodeChange}
+                  onRainbowFormatChange={onRainbowFormatChange}
+                  onMagicSubtypeChange={onMagicSubtypeChange}
+                  onMagicEffectCodeChange={onMagicEffectCodeChange}
+                  onSaveBookmark={onSaveBookmark}
+                  onRenameBookmark={onRenameBookmark}
+                  onApplyBookmark={onApplyBookmark}
+                  onDeleteBookmark={onDeleteBookmark}
+                  onOpenQrSync={onOpenQrSync}
+                  onExportPresets={onExportPresets}
+                  onImportPresets={onImportPresets}
+                  onExportBackup={onExportBackup}
+                  onImportBackup={onImportBackup}
+                />
               )}
 
-              {activeEffect === 'rainbow-wave' && !supportsProtocolCodes && selectedStrips.length > 0 && (
+              {activeEffect === 'rainbow-wave' && !supportsProtocolCodes && !disabled && (
                 <p className="text-xs text-slate-400">
                   {t(
                     'Для выбранного контроллера отправляется встроенный режим «Радуга» (выбор направления и кодов поддерживается только на Lotus / Magic / Ideal T2).',
@@ -1245,99 +572,21 @@ export function ControlView({
             </div>
           </div>
 
-          {/* Quick Sleep Timer Strip */}
-          <div className="rounded-2xl border border-white/[0.08] bg-[#12151D] px-5 py-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex items-center gap-2 text-sm font-semibold text-slate-200">
-              <Moon className="w-4 h-4 text-slate-400" />
-              <span>
-                {sleepTimer?.active
-                  ? t(`Выкл через ${formatTimerShort(remainingSeconds)}`, `Off in ${formatTimerShort(remainingSeconds)}`)
-                  : t('Таймер выключения', 'Sleep timer')}
-              </span>
-            </div>
-            {sleepTimer?.active ? (
-              <button
-                type="button"
-                onClick={onCancelSleepTimer}
-                className="text-xs font-medium text-rose-300 hover:text-rose-200 transition-colors"
-              >
-                {t('Отменить', 'Cancel')}
-              </button>
-            ) : (
-              <div className="flex items-center gap-1.5">
-                {[15, 30, 60].map((min) => (
-                  <button
-                    key={min}
-                    type="button"
-                    disabled={selectedStrips.length === 0}
-                    onClick={() =>
-                      onStartSleepTimer(
-                        min,
-                        true,
-                        selectedStrips.map((s) => s.id),
-                      )
-                    }
-                    className="px-2.5 py-1 rounded-lg text-xs font-medium bg-[#0B0D12] border border-white/[0.08] text-slate-300 hover:border-white/[0.22] hover:text-white disabled:opacity-40 transition-colors tabular-nums"
-                  >
-                    {min === 60 ? t('1 ч', '1h') : t(`${min} мин`, `${min}m`)}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => onNavigate('schedules')}
-                  className="ml-1 text-xs text-slate-400 hover:text-slate-100 transition-colors whitespace-nowrap"
-                >
-                  {t('Ещё', 'More')}
-                </button>
-              </div>
-            )}
-          </div>
+          <QuickSleepTimerStrip
+            sleepTimer={sleepTimer}
+            remainingSeconds={remainingSeconds}
+            selectedStripIds={selectedStrips.map((s) => s.id)}
+            onStartSleepTimer={onStartSleepTimer}
+            onCancelSleepTimer={onCancelSleepTimer}
+            onNavigateSchedules={() => onNavigate('schedules')}
+          />
 
           {!compactMode && (
-            <>
-              <div className="rounded-2xl border border-white/[0.08] bg-[#12151D] p-5 flex-1 flex flex-col justify-between gap-3">
-                <div className="flex items-center justify-between gap-3">
-                  <h3 className="text-sm font-semibold text-slate-200">
-                    {t('Команда контроллеру', 'Controller packet')}
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('protocols')}
-                    className="text-xs text-slate-400 hover:text-slate-100 transition-colors whitespace-nowrap"
-                  >
-                    {t('Все байты →', 'All bytes →')}
-                  </button>
-                </div>
-                <div className="space-y-2">
-                  {liveTranslationPreview.map((item) => (
-                    <div
-                      key={item.key}
-                      className="rounded-xl bg-[#0B0D12] border border-white/[0.06] px-3.5 py-2.5 space-y-1"
-                    >
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-medium text-slate-300">{item.label}</span>
-                        <span className="text-slate-500 inline-flex items-center gap-1">
-                          {item.encrypted && <Lock className="w-3 h-3 text-amber-400" />}
-                          {item.isWifi
-                            ? (item.endpointLabel ?? 'HTTP JSON')
-                            : item.encrypted
-                              ? 'AES-128'
-                              : item.spec.writeCharacteristicUuids[0].slice(4, 8).toUpperCase()}
-                        </span>
-                      </div>
-                      <div className="font-mono text-[11px] text-slate-400 break-all tabular-nums">
-                        {item.hex}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </>
+            <ControlPacketPreview items={liveTranslationPreview} onNavigate={onNavigate} />
           )}
         </div>
       </div>
 
-      {/* Subtle desktop keyboard shortcut legend */}
       <div className="hidden lg:flex items-center justify-center gap-5 pt-1 text-[11px] text-slate-600">
         <span>
           <kbd className="font-mono px-1.5 py-0.5 rounded bg-white/[0.05] border border-white/[0.08] text-slate-400">Space</kbd>{' '}

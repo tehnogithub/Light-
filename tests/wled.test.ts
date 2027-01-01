@@ -124,3 +124,73 @@ test('wledDriver integrates with registry and intersects capabilities in mixed B
   assert.equal(mixed.magicSubtypes, false);
   assert.equal(mixed.hardwareSchedule, false);
 });
+
+test('wledDriver coalescing queue sends next.packet and returns each caller its own result', async () => {
+  const { wledDriver } = await import('../src/drivers/wledDriver.ts');
+  const strip: LedStrip = {
+    id: 'wled-coalesce-1',
+    name: 'WLED Queue',
+    room: 'Office',
+    protocol: 'lotus',
+    connectionType: 'wifi',
+    wifiProtocol: 'wled',
+    wifiUrl: 'http://192.168.1.77',
+    connected: true,
+    selected: true,
+    power: true,
+    color: { r: 255, g: 0, b: 0 },
+    brightness: 80,
+    effect: 'static',
+    speed: 50,
+  };
+
+  const sentBodies: number[] = [];
+  const originalFetch = globalThis.fetch;
+  let releaseFirst!: () => void;
+  const firstGate = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+
+  try {
+    let callIdx = 0;
+    globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      callIdx += 1;
+      const body = JSON.parse(String(init?.body ?? '{}')) as { bri?: number };
+      sentBodies.push(body.bri ?? -1);
+      if (callIdx === 1) {
+        await firstGate;
+        return new Response('', { status: 200 });
+      }
+      return new Response('', { status: 500 });
+    }) as typeof fetch;
+
+    const p1 = wledDriver.sendPacket(
+      strip,
+      { commandLabel: 'bri-10', bytes: new Uint8Array(), encrypted: false, wifiPayload: { bri: 10 } },
+      { coalesceKey: 'drag' },
+    );
+    const p2 = wledDriver.sendPacket(
+      strip,
+      { commandLabel: 'bri-50', bytes: new Uint8Array(), encrypted: false, wifiPayload: { bri: 50 } },
+      { coalesceKey: 'drag' },
+    );
+    const p3 = wledDriver.sendPacket(
+      strip,
+      { commandLabel: 'bri-99', bytes: new Uint8Array(), encrypted: false, wifiPayload: { bri: 99 } },
+      { coalesceKey: 'drag' },
+    );
+
+    releaseFirst();
+    const [r1, r2, r3] = await Promise.all([p1, p2, p3]);
+
+    assert.deepEqual(sentBodies, [10, 99]);
+    assert.equal(r1.delivered, true);
+    assert.equal(r1.packet?.commandLabel, 'bri-10');
+    assert.equal(r2.delivered, false);
+    assert.equal(r2.packet?.commandLabel, 'bri-99');
+    assert.equal(r3.delivered, false);
+    assert.equal(r3.packet?.commandLabel, 'bri-99');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

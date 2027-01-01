@@ -13,7 +13,6 @@ import {
   Sparkles,
   Square,
   Trash2,
-  X,
 } from 'lucide-react';
 import type {
   CustomGradientPreset,
@@ -27,33 +26,10 @@ import type {
 import { hexToRgb, rgbCss, rgbToHex } from '../utils/color';
 import { EFFECT_LABELS, PRESET_SCENE_TEXT, useLanguage } from '../i18n';
 import { MusicSyncCard } from './MusicSyncCard';
+import { SceneEditorPanel } from './SceneEditorPanel';
+import { PaletteEditorPanel } from './PaletteEditorPanel';
 
 type StudioSection = 'scenes' | 'palettes' | 'music';
-
-const EDITOR_EFFECTS: ReadonlyArray<EffectId> = [
-  'static',
-  'spectrum-flow',
-  'rainbow-wave',
-  'rainbow',
-  'breathe',
-  'fade',
-  'jump',
-  'chase',
-  'strobe',
-];
-
-const QUICK_SWATCHES: ReadonlyArray<string> = [
-  '#FF440C',
-  '#FF8430',
-  '#FFD27D',
-  '#FFF2D6',
-  '#22C55E',
-  '#06B6D4',
-  '#3B82F6',
-  '#8B5CF6',
-  '#EC4899',
-  '#EF4444',
-];
 
 const PLAYLIST_INTERVALS = [10, 20, 30, 60, 120] as const;
 
@@ -429,231 +405,31 @@ export function ScenesView({
         <div className="space-y-5">
           {/* Interactive Scene Editor */}
           {editorOpen && (
-            <div className="rounded-2xl border border-white/[0.14] bg-[#151A24] p-4 sm:p-5 space-y-4">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-semibold text-slate-100">
-                    {editingSceneId
-                      ? t('Редактор сцены', 'Edit scene')
-                      : t('Создать свою сцену', 'Create custom scene')}
-                  </h2>
-                  <p className="text-xs text-slate-400">
-                    {t(
-                      'Настройте цвет, эффект, яркость и скорость — или скопируйте текущие с ленты.',
-                      'Configure color, effect, brightness, and speed — or copy from your active strip.',
-                    )}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setEditorOpen(false)}
-                  aria-label={t('Закрыть редактор', 'Close editor')}
-                  className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.08]"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Live preview strip */}
-              <div className="space-y-1.5">
-                <div
-                  className="h-5 w-full rounded-full border border-white/[0.12] transition-all"
-                  style={{
-                    background:
-                      draftEffect === 'spectrum-flow' ||
-                      draftEffect === 'rainbow-wave' ||
-                      draftEffect === 'rainbow'
-                        ? 'linear-gradient(90deg, #ff3b30, #ffcc00, #34c759, #00c7be, #007aff, #af52de, #ff2d55)'
-                        : rgbCss(draftColor),
-                    opacity: Math.max(0.18, draftBrightness / 100),
-                  }}
-                />
-                <div className="flex items-center justify-between text-[11px] text-slate-400">
-                  <span>
-                    {lang === 'en'
-                      ? EFFECT_LABELS[draftEffect].en
-                      : EFFECT_LABELS[draftEffect].ru}
-                  </span>
-                  <span className="font-mono tabular-nums">
-                    {draftHex.toUpperCase()} · {draftBrightness}%
-                    {draftEffect !== 'static' ? ` · ${t('ск.', 'spd')} ${draftSpeed}%` : ''}
-                  </span>
-                </div>
-              </div>
-
-              <div className="grid sm:grid-cols-2 gap-3">
-                <label className="space-y-1 block">
-                  <span className="text-xs text-slate-400">{t('Название', 'Name')}</span>
-                  <input
-                    type="text"
-                    value={draftName}
-                    onChange={(e) => {
-                      setDraftName(e.target.value);
-                      if (draftError) setDraftError(null);
-                    }}
-                    placeholder={t('Например: Вечерний кинозал', 'e.g., Movie night')}
-                    maxLength={40}
-                    className="w-full rounded-xl border border-white/[0.12] bg-[#0D1017] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-white/30"
-                  />
-                </label>
-
-                <label className="space-y-1 block">
-                  <span className="text-xs text-slate-400">
-                    {t('Описание (необязательно)', 'Description (optional)')}
-                  </span>
-                  <input
-                    type="text"
-                    value={draftDesc}
-                    onChange={(e) => setDraftDesc(e.target.value)}
-                    placeholder={t('Короткая заметка о настроении', 'Short mood note')}
-                    maxLength={80}
-                    className="w-full rounded-xl border border-white/[0.12] bg-[#0D1017] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-white/30"
-                  />
-                </label>
-              </div>
-
-              {/* Effect picker */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs text-slate-400">{t('Режим / эффект', 'Mode / effect')}</span>
-                  <button
-                    type="button"
-                    onClick={handleCopyFromCurrentStrip}
-                    className="text-xs text-sky-300 hover:text-sky-200 underline underline-offset-2"
-                  >
-                    {t('Взять с текущей ленты', 'Copy from active strip')}
-                  </button>
-                </div>
-                <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
-                  {EDITOR_EFFECTS.map((eff) => (
-                    <button
-                      key={eff}
-                      type="button"
-                      onClick={() => setDraftEffect(eff)}
-                      className={`px-2.5 py-2 rounded-lg text-xs font-medium border transition-colors ${
-                        draftEffect === eff
-                          ? 'border-white/30 bg-white/[0.14] text-white'
-                          : 'border-white/[0.08] bg-[#0D1017] text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      {lang === 'en' ? EFFECT_LABELS[eff].en : EFFECT_LABELS[eff].ru}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Color + swatches */}
-              <div className="grid sm:grid-cols-[auto_1fr] gap-3 items-center">
-                <div className="flex items-center gap-2">
-                  <input
-                    type="color"
-                    aria-label={t('Цвет сцены', 'Scene color')}
-                    value={rgbToHex(draftColor)}
-                    onChange={(e) => handleDraftHexChange(e.target.value)}
-                    className="w-10 h-10 rounded-lg border border-white/[0.14] bg-transparent cursor-pointer"
-                  />
-                  <input
-                    type="text"
-                    value={draftHex}
-                    onChange={(e) => handleDraftHexChange(e.target.value)}
-                    maxLength={7}
-                    className="w-24 rounded-lg border border-white/[0.12] bg-[#0D1017] px-2.5 py-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-white/30"
-                  />
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {QUICK_SWATCHES.map((hex) => (
-                    <button
-                      key={hex}
-                      type="button"
-                      aria-label={hex}
-                      onClick={() => handleDraftHexChange(hex)}
-                      className={`w-6 h-6 rounded-full border transition-transform hover:scale-110 ${
-                        rgbToHex(draftColor).toLowerCase() === hex.toLowerCase()
-                          ? 'border-white scale-110'
-                          : 'border-white/20'
-                      }`}
-                      style={{ backgroundColor: hex }}
-                    />
-                  ))}
-                </div>
-              </div>
-
-              {/* Brightness / Speed / Direction */}
-              <div className="grid sm:grid-cols-2 gap-4">
-                <label className="space-y-1.5 block">
-                  <div className="flex justify-between text-xs">
-                    <span className="text-slate-400">{t('Яркость', 'Brightness')}</span>
-                    <span className="font-mono text-slate-200 tabular-nums">{draftBrightness}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={1}
-                    max={100}
-                    value={draftBrightness}
-                    onChange={(e) => setDraftBrightness(Number(e.target.value))}
-                    className="w-full accent-slate-100"
-                  />
-                </label>
-
-                {draftEffect !== 'static' && (
-                  <label className="space-y-1.5 block">
-                    <div className="flex justify-between text-xs">
-                      <span className="text-slate-400">{t('Скорость эффекта', 'Effect speed')}</span>
-                      <span className="font-mono text-slate-200 tabular-nums">{draftSpeed}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={1}
-                      max={100}
-                      value={draftSpeed}
-                      onChange={(e) => setDraftSpeed(Number(e.target.value))}
-                      className="w-full accent-slate-100"
-                    />
-                  </label>
-                )}
-              </div>
-
-              {draftEffect === 'rainbow-wave' && (
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-slate-400">{t('Направление:', 'Direction:')}</span>
-                  {(['ltr', 'rtl'] as const).map((dir) => (
-                    <button
-                      key={dir}
-                      type="button"
-                      onClick={() => setDraftDirection(dir)}
-                      className={`px-3 py-1 rounded-lg text-xs border transition-colors ${
-                        draftDirection === dir
-                          ? 'border-white/30 bg-white/[0.12] text-white'
-                          : 'border-white/[0.08] bg-[#0D1017] text-slate-400'
-                      }`}
-                    >
-                      {dir === 'ltr' ? t('Слева → направо', 'Left → Right') : t('Справа → налево', 'Right → Left')}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {draftError && (
-                <p className="text-xs text-rose-300">{draftError}</p>
-              )}
-
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setEditorOpen(false)}
-                  className="px-4 py-2 rounded-xl text-xs sm:text-sm text-slate-300 hover:bg-white/[0.06]"
-                >
-                  {t('Отмена', 'Cancel')}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSaveSceneDraft}
-                  className="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-100 text-[#0B0D12] hover:bg-white"
-                >
-                  {editingSceneId ? t('Сохранить изменения', 'Save changes') : t('Сохранить сцену', 'Save scene')}
-                </button>
-              </div>
-            </div>
+            <SceneEditorPanel
+              editingSceneId={editingSceneId}
+              draftName={draftName}
+              draftDesc={draftDesc}
+              draftColor={draftColor}
+              draftHex={draftHex}
+              draftBrightness={draftBrightness}
+              draftEffect={draftEffect}
+              draftSpeed={draftSpeed}
+              draftDirection={draftDirection}
+              draftError={draftError}
+              onNameChange={(val) => {
+                setDraftName(val);
+                if (draftError) setDraftError(null);
+              }}
+              onDescChange={setDraftDesc}
+              onEffectChange={setDraftEffect}
+              onHexChange={handleDraftHexChange}
+              onBrightnessChange={setDraftBrightness}
+              onSpeedChange={setDraftSpeed}
+              onDirectionChange={setDraftDirection}
+              onCopyFromCurrentStrip={handleCopyFromCurrentStrip}
+              onSave={handleSaveSceneDraft}
+              onClose={() => setEditorOpen(false)}
+            />
           )}
 
           {/* Scene cards grid */}
@@ -882,116 +658,19 @@ export function ScenesView({
           </div>
 
           {paletteEditorOpen && (
-            <div className="rounded-2xl border border-white/[0.14] bg-[#151A24] p-4 sm:p-5 space-y-4">
-              <div className="flex items-center justify-between gap-3">
-                <h2 className="text-base font-semibold text-slate-100">
-                  {editingPaletteId
-                    ? t('Редактор палитры', 'Edit palette')
-                    : t('Создать палитру перелива', 'Create gradient palette')}
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => setPaletteEditorOpen(false)}
-                  className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.08]"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div
-                className="h-5 w-full rounded-full border border-white/[0.12]"
-                style={{ background: buildGradientCss(paletteColors) }}
-              />
-
-              <label className="space-y-1 block">
-                <span className="text-xs text-slate-400">{t('Название палитры', 'Palette name')}</span>
-                <input
-                  type="text"
-                  value={paletteName}
-                  onChange={(e) => {
-                    setPaletteName(e.target.value);
-                    if (paletteError) setPaletteError(null);
-                  }}
-                  placeholder={t('Например: Неон ночной город', 'e.g., Neon night')}
-                  maxLength={32}
-                  className="w-full rounded-xl border border-white/[0.12] bg-[#0D1017] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-white/30"
-                />
-              </label>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs text-slate-400">
-                  <span>{t('Цвета (от 2 до 6)', 'Color stops (2 to 6)')}</span>
-                  {paletteColors.length < 6 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPaletteColors((prev) => [...prev, { r: 120, g: 180, b: 255 }])
-                      }
-                      className="text-sky-300 hover:text-sky-200 inline-flex items-center gap-1"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      {t('Добавить цвет', 'Add stop')}
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                  {paletteColors.map((col, idx) => (
-                    <div
-                      key={idx}
-                      className="flex items-center gap-1.5 rounded-xl border border-white/[0.1] bg-[#0D1017] px-2 py-1.5"
-                    >
-                      <input
-                        type="color"
-                        value={rgbToHex(col)}
-                        onChange={(e) => {
-                          const parsed = hexToRgb(e.target.value);
-                          if (!parsed) return;
-                          setPaletteColors((prev) =>
-                            prev.map((c, i) => (i === idx ? parsed : c)),
-                          );
-                        }}
-                        className="w-7 h-7 rounded border-0 bg-transparent cursor-pointer"
-                      />
-                      <span className="font-mono text-[11px] text-slate-300">
-                        {rgbToHex(col).toUpperCase()}
-                      </span>
-                      {paletteColors.length > 2 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPaletteColors((prev) => prev.filter((_, i) => i !== idx))
-                          }
-                          aria-label={t('Удалить цвет', 'Remove stop')}
-                          className="p-0.5 text-slate-500 hover:text-rose-300"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {paletteError && <p className="text-xs text-rose-300">{paletteError}</p>}
-
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPaletteEditorOpen(false)}
-                  className="px-4 py-2 rounded-xl text-xs sm:text-sm text-slate-300 hover:bg-white/[0.06]"
-                >
-                  {t('Отмена', 'Cancel')}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSavePaletteDraft}
-                  className="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-100 text-[#0B0D12] hover:bg-white"
-                >
-                  {editingPaletteId ? t('Сохранить изменения', 'Save changes') : t('Сохранить палитру', 'Save palette')}
-                </button>
-              </div>
-            </div>
+            <PaletteEditorPanel
+              editingPaletteId={editingPaletteId}
+              paletteName={paletteName}
+              paletteColors={paletteColors}
+              paletteError={paletteError}
+              onNameChange={(val) => {
+                setPaletteName(val);
+                if (paletteError) setPaletteError(null);
+              }}
+              onColorsChange={setPaletteColors}
+              onSave={handleSavePaletteDraft}
+              onClose={() => setPaletteEditorOpen(false)}
+            />
           )}
 
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
