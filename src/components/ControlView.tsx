@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowLeftRight,
@@ -9,22 +9,18 @@ import {
   Copy,
   Download,
   Gauge,
-  Image as ImageIcon,
   Link2,
   Lock,
   Minimize2,
   Maximize2,
   Moon,
-  Palette,
   Pencil,
-  Play,
   Plus,
   Power,
   QrCode,
   Search,
   Settings2,
   Sparkles,
-  Square,
   Sun,
   Trash2,
   Upload,
@@ -32,16 +28,13 @@ import {
 } from 'lucide-react';
 import type {
   AppTab,
-  CustomGradientPreset,
   EffectBookmark,
   EffectId,
   IdealMultMode,
-  LedScene,
   LedStrip,
   ProtocolSpec,
   RGB,
   RainbowDirection,
-  ScenePlaylistState,
   SleepTimerState,
 } from '../types';
 import {
@@ -52,14 +45,13 @@ import {
   PROTOCOL_SPECS,
   WHITE_PRESETS,
 } from '../protocols/encoders';
-import { hexToRgb, rgbCss, rgbToHex } from '../utils/color';
-import { extractPaletteFromImage } from '../utils/extractPalette';
+import { isVirtualStrip, summarizeGroupCapabilities } from '../drivers/registry';
+import { rgbCss } from '../utils/color';
 import { formatHexByte } from '../utils/storage';
 import {
   EFFECT_LABELS,
   IDEAL_MULT_LABELS,
   MAGIC_CLASSIC_LABELS,
-  PRESET_SCENE_TEXT,
   SWATCH_LABELS,
   WHITE_LABELS,
   localizeDefaultText,
@@ -67,13 +59,16 @@ import {
 } from '../i18n';
 import { ColorWheel } from './ColorWheel';
 import { StripVisualizer } from './StripVisualizer';
-import { MusicSyncCard } from './MusicSyncCard';
 
 export interface LiveTranslationItem {
+  key: string;
   protocol: LedStrip['protocol'];
+  label: string;
   spec: ProtocolSpec;
   hex: string;
   encrypted: boolean;
+  isWifi?: boolean;
+  endpointLabel?: string;
 }
 
 interface ControlViewProps {
@@ -95,12 +90,7 @@ interface ControlViewProps {
   hexDraft: string;
   favoriteColors: RGB[];
   effectBookmarks: EffectBookmark[];
-  pinnedScenes: LedScene[];
-  customGradients: CustomGradientPreset[];
-  activeGradientId: string | null;
   smoothTransitionMs: number;
-  playlist: ScenePlaylistState | null;
-  playlistRemainingSec: number;
   compactMode: boolean;
   sleepTimer: SleepTimerState | null;
   remainingSeconds: number;
@@ -109,13 +99,7 @@ interface ControlViewProps {
   onNavigate: (tab: AppTab) => void;
   onOpenSettings: (stripId: string) => void;
   onToggleCompactMode: () => void;
-  onApplyScene: (scene: LedScene) => void;
-  onStopPlaylist: () => void;
   onSmoothTransitionChange: (ms: number) => void;
-  onPlayGradient: (preset: CustomGradientPreset) => void;
-  onStopGradient: () => void;
-  onSaveGradient: (name: string, colors: RGB[]) => void;
-  onDeleteGradient: (id: string) => void;
   onOpenQrSync: () => void;
   onCopyToAllStrips: () => void;
   onMasterPower: (nextPower: boolean) => void;
@@ -144,7 +128,6 @@ interface ControlViewProps {
   onImportBackup: (file: File) => void;
   onStartSleepTimer: (minutes: number, fadeOut: boolean, targetIds: string[]) => void;
   onCancelSleepTimer: () => void;
-  onMusicBeatFrame: (rgb: RGB, brightness: number) => void;
 }
 
 const BRIGHTNESS_PRESETS = [10, 30, 65, 100];
@@ -175,12 +158,7 @@ export function ControlView({
   hexDraft,
   favoriteColors,
   effectBookmarks,
-  pinnedScenes,
-  customGradients,
-  activeGradientId,
   smoothTransitionMs,
-  playlist,
-  playlistRemainingSec,
   compactMode,
   sleepTimer,
   remainingSeconds,
@@ -189,13 +167,7 @@ export function ControlView({
   onNavigate,
   onOpenSettings,
   onToggleCompactMode,
-  onApplyScene,
-  onStopPlaylist,
   onSmoothTransitionChange,
-  onPlayGradient,
-  onStopGradient,
-  onSaveGradient,
-  onDeleteGradient,
   onOpenQrSync,
   onCopyToAllStrips,
   onMasterPower,
@@ -224,59 +196,75 @@ export function ControlView({
   onImportBackup,
   onStartSleepTimer,
   onCancelSleepTimer,
-  onMusicBeatFrame,
 }: ControlViewProps) {
   const { lang, t } = useLanguage();
   const presetFileInputRef = useRef<HTMLInputElement | null>(null);
   const presetsOnlyFileInputRef = useRef<HTMLInputElement | null>(null);
-  const photoPaletteInputRef = useRef<HTMLInputElement | null>(null);
   const [showFirmwareTuning, setShowFirmwareTuning] = useState(false);
   const [showBookmarkCreator, setShowBookmarkCreator] = useState(false);
   const [bookmarkName, setBookmarkName] = useState('');
   const [bookmarkQuery, setBookmarkQuery] = useState('');
   const [editingBookmarkId, setEditingBookmarkId] = useState<string | null>(null);
   const [editingBookmarkName, setEditingBookmarkName] = useState('');
-  const [showGradientCreator, setShowGradientCreator] = useState(false);
-  const [extractingPalette, setExtractingPalette] = useState(false);
-  const [newGradName, setNewGradName] = useState('');
-  const [newGradColors, setNewGradColors] = useState<RGB[]>([
-    { r: 255, g: 64, b: 120 },
-    { r: 255, g: 180, b: 50 },
-    { r: 64, g: 180, b: 255 },
-  ]);
 
-  const handlePhotoPalettePick = async (file: File) => {
-    setExtractingPalette(true);
-    try {
-      const colors = await extractPaletteFromImage(file, 4);
-      if (colors.length >= 2) {
-        setNewGradColors(colors);
-        if (!newGradName.trim()) {
-          const base = file.name.replace(/\.[^.]+$/, '').slice(0, 20).trim();
-          setNewGradName(base || t('Из фото', 'From photo'));
-        }
-      }
-    } catch {
-      // ignore invalid image files silently
-    } finally {
-      setExtractingPalette(false);
-    }
-  };
-
-  const offlineSelectedBle = selectedStrips.filter(
-    (s) => s.connectionType === 'ble' && !s.connected,
+  const offlineSelectedReal = useMemo(
+    () => selectedStrips.filter((s) => !isVirtualStrip(s) && !s.connected),
+    [selectedStrips],
   );
-  const primaryOffline = offlineSelectedBle[0] ?? null;
+  const primaryOffline = offlineSelectedReal[0] ?? null;
 
-  const activeProtocols = new Set(selectedStrips.map((s) => s.protocol));
+  const groupSummary = useMemo(
+    () => summarizeGroupCapabilities(selectedStrips),
+    [selectedStrips],
+  );
+  const supportsProtocolCodes = groupSummary.any.magicSubtypes || groupSummary.any.multEffect;
+  const hasRainbowDirectionSupport =
+    groupSummary.any.magicSubtypes || groupSummary.any.multEffect;
+
+  const rooms = useMemo(
+    () => Array.from(new Set(strips.map((s) => s.room.trim()).filter((r) => r.length > 0))),
+    [strips],
+  );
+
+  const selectedSubtitle = useMemo(() => {
+    if (selectedStrips.length === 0) return t('Отметьте нужные ленты ниже', 'Select strips below');
+    if (selectedStrips.length === 1) {
+      const s = selectedStrips[0];
+      const roomPrefix = s.room.trim() ? `${localizeDefaultText(s.room.trim(), lang)} · ` : '';
+      const techLabel =
+        s.connectionType === 'wifi'
+          ? `WLED${s.wifiLedCount ? ` ${s.wifiLedCount} LED` : ''} · Wi-Fi`
+          : PROTOCOL_SPECS[s.protocol].shortName;
+      const statusLabel =
+        s.connectionType === 'virtual'
+          ? t('Демо', 'Demo')
+          : s.connected
+            ? t('Подключено', 'Connected')
+            : t('Не в сети', 'Offline');
+      return `${roomPrefix}${techLabel} · ${statusLabel}`;
+    }
+    const labels = Array.from(
+      new Set(
+        selectedStrips.map((s) =>
+          s.connectionType === 'wifi' ? 'WLED Wi-Fi' : PROTOCOL_SPECS[s.protocol].shortName,
+        ),
+      ),
+    );
+    return labels.join(' · ');
+  }, [selectedStrips, lang, t]);
+
+  const activeBleProtocols = useMemo(
+    () => new Set(selectedStrips.filter((s) => s.connectionType !== 'wifi').map((s) => s.protocol)),
+    [selectedStrips],
+  );
   const protocolBookmarks =
-    activeProtocols.size === 0
-      ? effectBookmarks
+    activeBleProtocols.size === 0
+      ? []
       : effectBookmarks.filter(
           (b) =>
-            activeProtocols.has(b.protocol) ||
+            activeBleProtocols.has(b.protocol) ||
             ((b.protocol === 'magic' || b.protocol === 'lotus') &&
-              (activeProtocols.has('magic') || activeProtocols.has('lotus'))),
+              (activeBleProtocols.has('magic') || activeBleProtocols.has('lotus'))),
         );
   const visibleBookmarks = bookmarkQuery.trim()
     ? protocolBookmarks.filter((b) =>
@@ -333,19 +321,7 @@ export function ControlView({
                   : t('Лента не выбрана', 'No strip selected')}
             </h1>
             <p className="text-xs text-slate-400 truncate">
-              {selectedStrips.length === 1
-                ? `${selectedStrips[0].room.trim() ? `${localizeDefaultText(selectedStrips[0].room.trim(), lang)} · ` : ''}${PROTOCOL_SPECS[selectedStrips[0].protocol].shortName} · ${
-                    selectedStrips[0].connectionType === 'virtual'
-                      ? t('Демо', 'Demo')
-                      : selectedStrips[0].connected
-                        ? t('Подключено', 'Connected')
-                        : t('Не в сети', 'Offline')
-                  }`
-                : selectedStrips.length > 1
-                  ? Array.from(
-                      new Set(selectedStrips.map((s) => PROTOCOL_SPECS[s.protocol].shortName)),
-                    ).join(' · ')
-                  : t('Отметьте нужные ленты ниже', 'Select strips below')}
+              {selectedSubtitle}
             </p>
           </div>
         </div>
@@ -421,14 +397,19 @@ export function ControlView({
       {primaryOffline && (
         <div className="rounded-2xl border border-amber-400/25 bg-amber-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <p className="text-sm text-amber-100">
-            {offlineSelectedBle.length === 1
-              ? t(
-                  `Лента «${localizeDefaultText(primaryOffline.name, 'ru')}» сейчас не в сети. Подключите её по Bluetooth, чтобы команды доходили до контроллера.`,
-                  `Strip "${localizeDefaultText(primaryOffline.name, 'en')}" is offline. Connect over Bluetooth to send commands.`,
-                )
+            {offlineSelectedReal.length === 1
+              ? primaryOffline.connectionType === 'wifi'
+                ? t(
+                    `Wi-Fi контроллер «${localizeDefaultText(primaryOffline.name, 'ru')}» сейчас не в сети. Проверьте доступность в локальной сети.`,
+                    `Wi-Fi controller "${localizeDefaultText(primaryOffline.name, 'en')}" is offline. Check local network reachability.`,
+                  )
+                : t(
+                    `Лента «${localizeDefaultText(primaryOffline.name, 'ru')}» сейчас не в сети. Подключите её по Bluetooth, чтобы команды доходили до контроллера.`,
+                    `Strip "${localizeDefaultText(primaryOffline.name, 'en')}" is offline. Connect over Bluetooth to send commands.`,
+                  )
               : t(
-                  `${offlineSelectedBle.length} из выбранных лент не в сети. Нажмите, чтобы подключить «${localizeDefaultText(primaryOffline.name, 'ru')}».`,
-                  `${offlineSelectedBle.length} selected strips are offline. Tap to connect "${localizeDefaultText(primaryOffline.name, 'en')}".`,
+                  `${offlineSelectedReal.length} из выбранных лент не в сети. Нажмите, чтобы подключить «${localizeDefaultText(primaryOffline.name, 'ru')}».`,
+                  `${offlineSelectedReal.length} selected strips are offline. Tap to connect "${localizeDefaultText(primaryOffline.name, 'en')}".`,
                 )}
           </p>
           <button
@@ -439,7 +420,11 @@ export function ControlView({
           >
             <Link2 className="w-3.5 h-3.5" />
             <span>
-              {reconnectingId === primaryOffline.id ? t('Подключение...', 'Connecting...') : t('Подключить', 'Connect')}
+              {reconnectingId === primaryOffline.id
+                ? t('Проверка...', 'Linking...')
+                : primaryOffline.connectionType === 'wifi'
+                  ? t('Проверить', 'Check')
+                  : t('Подключить', 'Connect')}
             </span>
           </button>
         </div>
@@ -447,90 +432,45 @@ export function ControlView({
 
       {/* Quick strip switcher / group selector bar */}
       {strips.length > 1 && (
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={onToggleSelectAll}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
-              allSelected
-                ? 'bg-slate-100 border-slate-100 text-[#0B0D12]'
-                : 'bg-[#12151D] border-white/[0.1] text-slate-300 hover:border-white/[0.25]'
-            }`}
-          >
-            {t(`Все (${strips.length})`, `All (${strips.length})`)}
-          </button>
-          {strips.map((strip) => (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
-              key={strip.id}
               type="button"
-              onClick={() => onToggleSelectStrip(strip.id)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
-                strip.selected
-                  ? 'bg-[#1C2332] border-white/[0.25] text-slate-100'
-                  : 'bg-[#12151D] border-white/[0.08] text-slate-400 hover:text-slate-200'
+              onClick={onToggleSelectAll}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
+                allSelected
+                  ? 'bg-slate-100 border-slate-100 text-[#0B0D12]'
+                  : 'bg-[#12151D] border-white/[0.1] text-slate-300 hover:border-white/[0.25]'
               }`}
             >
-              {strip.selected && <Check className="w-3 h-3" />}
-              <span>{localizeDefaultText(strip.name, lang)}</span>
+              {t(`Все (${strips.length})`, `All (${strips.length})`)}
             </button>
-          ))}
-        </div>
-      )}
-
-      {/* Pinned Scenes quick bar + active playlist pill */}
-      {(pinnedScenes.length > 0 || playlist?.active) && (
-        <div className="flex flex-wrap items-center gap-2">
-          {playlist?.active && (
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-emerald-400/30 bg-emerald-500/10 text-xs font-medium text-emerald-100 whitespace-nowrap">
-              <span className="font-mono tabular-nums">
-                {t(`Плейлист · ${playlistRemainingSec}с`, `Playlist · ${playlistRemainingSec}s`)}
-              </span>
+            {strips.map((strip) => (
               <button
+                key={strip.id}
                 type="button"
-                onClick={onStopPlaylist}
-                aria-label={t('Остановить плейлист', 'Stop playlist')}
-                className="text-emerald-200 hover:text-white"
+                onClick={() => onToggleSelectStrip(strip.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
+                  strip.selected
+                    ? 'bg-[#1C2332] border-white/[0.25] text-slate-100'
+                    : 'bg-[#12151D] border-white/[0.08] text-slate-400 hover:text-slate-200'
+                }`}
               >
-                <Square className="w-3 h-3" />
+                {strip.selected && <Check className="w-3 h-3" />}
+                <span>{localizeDefaultText(strip.name, lang)}</span>
+                {strip.connectionType === 'wifi' && (
+                  <span className="font-mono text-[10px] text-sky-300/80">Wi-Fi</span>
+                )}
               </button>
-            </div>
-          )}
-          {pinnedScenes.length > 0 && (
-            <>
-              <span className="text-[11px] font-medium text-slate-500 mr-1">
-                {t('Закреплённые:', 'Pinned:')}
-              </span>
-              {pinnedScenes.slice(0, 6).map((sc, idx) => {
-                const loc = sc.isPreset ? PRESET_SCENE_TEXT[sc.id] : undefined;
-                const label = loc ? (lang === 'en' ? loc.nameEn : loc.nameRu) : sc.name;
-                return (
-                  <button
-                    key={sc.id}
-                    type="button"
-                    disabled={selectedStrips.length === 0}
-                    onClick={() => onApplyScene(sc)}
-                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-white/[0.1] bg-[#12151D] text-xs font-medium text-slate-200 hover:border-white/[0.25] hover:text-white disabled:opacity-40 transition-colors whitespace-nowrap"
-                  >
-                    <span
-                      aria-hidden="true"
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{
-                        background:
-                          sc.effect === 'rainbow-wave' || sc.effect === 'rainbow' || sc.effect === 'spectrum-flow'
-                            ? 'conic-gradient(#FF3B5C, #FF9F1C, #2DD881, #22B8CF, #5C6BFF, #E03CC4, #FF3B5C)'
-                            : rgbCss(sc.color),
-                      }}
-                    />
-                    <span>{label}</span>
-                    {idx < 5 && (
-                      <span className="hidden lg:inline font-mono text-[10px] text-slate-600">
-                        {idx + 1}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </>
+            ))}
+          </div>
+          {rooms.length >= 1 && groupSummary.hasMixedTransports && selectedStrips.length > 1 && (
+            <p className="text-[11px] text-slate-500">
+              {t(
+                'Смешанная группа: общие команды (питание, цвет, яркость, эффекты, скорость) отправляются на все контроллеры. Спецнастройки показываются только для поддерживающих их лент.',
+                'Mixed group: shared commands (power, color, brightness, effects, speed) are sent to all controllers. Protocol-specific options apply only where supported.',
+              )}
+            </p>
           )}
         </div>
       )}
@@ -801,7 +741,7 @@ export function ControlView({
                 </p>
               )}
 
-              {activeEffect === 'rainbow-wave' && (
+              {activeEffect === 'rainbow-wave' && supportsProtocolCodes && (
                 <div className="mt-2 rounded-xl border border-white/[0.1] bg-[#0B0D12] p-4 space-y-4">
                   <div className="space-y-1">
                     <div className="inline-flex items-center gap-2 text-xs font-semibold text-slate-100">
@@ -817,32 +757,34 @@ export function ControlView({
                   </div>
 
                   {/* Everyday direction controls */}
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      disabled={selectedStrips.length === 0}
-                      onClick={() => onRainbowDirectionChange('rtl')}
-                      className={`px-3 py-2 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap disabled:opacity-40 ${
-                        activeRainbowDirection === 'rtl'
-                          ? 'bg-slate-100 border-slate-100 text-[#0B0D12]'
-                          : 'bg-[#12151D] border-white/[0.08] text-slate-300 hover:border-white/[0.2] hover:text-white'
-                      }`}
-                    >
-                      {t('← Справа налево', '← Right to left')}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={selectedStrips.length === 0}
-                      onClick={() => onRainbowDirectionChange('ltr')}
-                      className={`px-3 py-2 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap disabled:opacity-40 ${
-                        activeRainbowDirection === 'ltr'
-                          ? 'bg-slate-100 border-slate-100 text-[#0B0D12]'
-                          : 'bg-[#12151D] border-white/[0.08] text-slate-300 hover:border-white/[0.2] hover:text-white'
-                      }`}
-                    >
-                      {t('Слева направо →', 'Left to right →')}
-                    </button>
-                  </div>
+                  {hasRainbowDirectionSupport && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={selectedStrips.length === 0}
+                        onClick={() => onRainbowDirectionChange('rtl')}
+                        className={`px-3 py-2 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap disabled:opacity-40 ${
+                          activeRainbowDirection === 'rtl'
+                            ? 'bg-slate-100 border-slate-100 text-[#0B0D12]'
+                            : 'bg-[#12151D] border-white/[0.08] text-slate-300 hover:border-white/[0.2] hover:text-white'
+                        }`}
+                      >
+                        {t('← Справа налево', '← Right to left')}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={selectedStrips.length === 0}
+                        onClick={() => onRainbowDirectionChange('ltr')}
+                        className={`px-3 py-2 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap disabled:opacity-40 ${
+                          activeRainbowDirection === 'ltr'
+                            ? 'bg-slate-100 border-slate-100 text-[#0B0D12]'
+                            : 'bg-[#12151D] border-white/[0.08] text-slate-300 hover:border-white/[0.2] hover:text-white'
+                        }`}
+                      >
+                        {t('Слева направо →', 'Left to right →')}
+                      </button>
+                    </div>
+                  )}
 
                   {/* Quick Magic Lantern / MELK mode stepper */}
                   {hasSelectedMagic && (
@@ -1291,6 +1233,15 @@ export function ControlView({
                   </div>
                 </div>
               )}
+
+              {activeEffect === 'rainbow-wave' && !supportsProtocolCodes && selectedStrips.length > 0 && (
+                <p className="text-xs text-slate-400">
+                  {t(
+                    'Для выбранного контроллера отправляется встроенный режим «Радуга» (выбор направления и кодов поддерживается только на Lotus / Magic / Ideal T2).',
+                    'Sends the built-in Rainbow effect for this controller (direction & code tuning are only supported on Lotus / Magic / Ideal T2).',
+                  )}
+                </p>
+              )}
             </div>
           </div>
 
@@ -1344,182 +1295,6 @@ export function ControlView({
 
           {!compactMode && (
             <>
-              {/* Custom Gradient Palette Flow */}
-              <div className="rounded-2xl border border-white/[0.08] bg-[#12151D] p-5 space-y-3.5">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="inline-flex items-center gap-2 text-sm font-semibold text-slate-200">
-                    <Palette className="w-4 h-4 text-sky-400" />
-                    <span>{t('Свои палитры перелива', 'Custom gradient flows')}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowGradientCreator((v) => !v)}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-300 hover:text-white transition-colors"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>{t('Создать', 'New')}</span>
-                  </button>
-                </div>
-
-                {showGradientCreator && (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (!newGradName.trim() || newGradColors.length < 2) return;
-                      onSaveGradient(newGradName.trim(), newGradColors);
-                      setNewGradName('');
-                      setShowGradientCreator(false);
-                    }}
-                    className="rounded-xl border border-white/[0.1] bg-[#0B0D12] p-3.5 space-y-3"
-                  >
-                    <input
-                      type="text"
-                      required
-                      value={newGradName}
-                      onChange={(e) => setNewGradName(e.target.value)}
-                      placeholder={t('Название (например, Неон)', 'Name (e.g. Neon)')}
-                      className="w-full rounded-lg border border-white/[0.1] bg-[#12151D] px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-600 focus:border-white/30 focus:outline-none"
-                    />
-                    <div className="flex flex-wrap items-center gap-2">
-                      {newGradColors.map((col, idx) => (
-                        <div key={idx} className="inline-flex items-center gap-1 rounded-lg bg-[#12151D] border border-white/[0.1] p-1">
-                          <input
-                            type="color"
-                            value={rgbToHex(col)}
-                            onChange={(e) => {
-                              const parsed = hexToRgb(e.target.value);
-                              if (!parsed) return;
-                              setNewGradColors((prev) =>
-                                prev.map((c, i) => (i === idx ? parsed : c)),
-                              );
-                            }}
-                            className="w-6 h-6 rounded cursor-pointer border-0 bg-transparent p-0"
-                            aria-label={t(`Цвет ${idx + 1}`, `Color ${idx + 1}`)}
-                          />
-                          {newGradColors.length > 2 && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setNewGradColors((prev) => prev.filter((_, i) => i !== idx))
-                              }
-                              aria-label={t('Убрать цвет', 'Remove color')}
-                              className="text-slate-500 hover:text-rose-400 px-0.5"
-                            >
-                              <X className="w-3 h-3" />
-                            </button>
-                          )}
-                        </div>
-                      ))}
-                      {newGradColors.length < 6 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setNewGradColors((prev) => [...prev, { r: 64, g: 224, b: 196 }])
-                          }
-                          className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border border-dashed border-white/[0.2] text-slate-300 hover:text-white"
-                        >
-                          <Plus className="w-3 h-3" />
-                          <span>{t('Цвет', 'Color')}</span>
-                        </button>
-                      )}
-                      <input
-                        ref={photoPaletteInputRef}
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) void handlePhotoPalettePick(file);
-                          e.target.value = '';
-                        }}
-                      />
-                      <button
-                        type="button"
-                        disabled={extractingPalette}
-                        onClick={() => photoPaletteInputRef.current?.click()}
-                        className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-[11px] font-medium border border-sky-400/25 bg-sky-500/10 text-sky-200 hover:bg-sky-500/20 disabled:opacity-50 transition-colors"
-                      >
-                        <ImageIcon className="w-3 h-3" />
-                        <span>
-                          {extractingPalette
-                            ? t('Анализ...', 'Scanning...')
-                            : t('Из фото', 'From photo')}
-                        </span>
-                      </button>
-                    </div>
-                    <div className="flex items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setShowGradientCreator(false)}
-                        className="px-2.5 py-1 text-xs text-slate-400 hover:text-slate-200"
-                      >
-                        {t('Отмена', 'Cancel')}
-                      </button>
-                      <button
-                        type="submit"
-                        className="px-3 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-[#0B0D12] hover:bg-white"
-                      >
-                        {t('Сохранить', 'Save')}
-                      </button>
-                    </div>
-                  </form>
-                )}
-
-                <div className="flex flex-wrap gap-2">
-                  {customGradients.map((preset) => {
-                    const isRunning = activeGradientId === preset.id;
-                    const gradCss = `linear-gradient(90deg, ${preset.colors.map((c) => rgbCss(c)).join(', ')})`;
-                    const displayName =
-                      lang === 'en' && preset.nameEn ? preset.nameEn : preset.name;
-                    return (
-                      <div
-                        key={preset.id}
-                        className={`inline-flex items-center rounded-xl border overflow-hidden transition-colors ${
-                          isRunning
-                            ? 'border-sky-400/60 bg-sky-500/15'
-                            : 'border-white/[0.1] bg-[#0B0D12]'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          disabled={selectedStrips.length === 0 && !isRunning}
-                          onClick={() => (isRunning ? onStopGradient() : onPlayGradient(preset))}
-                          className="inline-flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-100 hover:bg-white/[0.06] disabled:opacity-40 transition-colors"
-                        >
-                          <span
-                            aria-hidden="true"
-                            className="w-8 h-2.5 rounded-full shrink-0"
-                            style={{ background: gradCss }}
-                          />
-                          <span>{displayName}</span>
-                          {isRunning ? (
-                            <Square className="w-3 h-3 text-sky-300" />
-                          ) : (
-                            <Play className="w-3 h-3 text-slate-400" />
-                          )}
-                        </button>
-                        {!preset.isPreset && (
-                          <button
-                            type="button"
-                            onClick={() => onDeleteGradient(preset.id)}
-                            aria-label={t(`Удалить палитру ${displayName}`, `Delete palette ${displayName}`)}
-                            className="px-2 py-2 text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 border-l border-white/[0.06] transition-colors"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <MusicSyncCard
-                disabled={selectedStrips.length === 0}
-                baseColor={activeColor}
-                onBeatFrame={onMusicBeatFrame}
-              />
-
               <div className="rounded-2xl border border-white/[0.08] bg-[#12151D] p-5 flex-1 flex flex-col justify-between gap-3">
                 <div className="flex items-center justify-between gap-3">
                   <h3 className="text-sm font-semibold text-slate-200">
@@ -1536,14 +1311,18 @@ export function ControlView({
                 <div className="space-y-2">
                   {liveTranslationPreview.map((item) => (
                     <div
-                      key={item.protocol}
+                      key={item.key}
                       className="rounded-xl bg-[#0B0D12] border border-white/[0.06] px-3.5 py-2.5 space-y-1"
                     >
                       <div className="flex items-center justify-between text-xs">
-                        <span className="font-medium text-slate-300">{item.spec.shortName}</span>
+                        <span className="font-medium text-slate-300">{item.label}</span>
                         <span className="text-slate-500 inline-flex items-center gap-1">
                           {item.encrypted && <Lock className="w-3 h-3 text-amber-400" />}
-                          {item.encrypted ? 'AES-128' : item.spec.writeCharacteristicUuids[0].slice(4, 8).toUpperCase()}
+                          {item.isWifi
+                            ? (item.endpointLabel ?? 'HTTP JSON')
+                            : item.encrypted
+                              ? 'AES-128'
+                              : item.spec.writeCharacteristicUuids[0].slice(4, 8).toUpperCase()}
                         </span>
                       </div>
                       <div className="font-mono text-[11px] text-slate-400 break-all tabular-nums">
@@ -1567,10 +1346,6 @@ export function ControlView({
         <span>
           <kbd className="font-mono px-1.5 py-0.5 rounded bg-white/[0.05] border border-white/[0.08] text-slate-400">↑ ↓</kbd>{' '}
           {t('яркость ±5%', 'brightness ±5%')}
-        </span>
-        <span>
-          <kbd className="font-mono px-1.5 py-0.5 rounded bg-white/[0.05] border border-white/[0.08] text-slate-400">1–5</kbd>{' '}
-          {t('закреплённые сцены', 'pinned scenes')}
         </span>
       </div>
     </div>

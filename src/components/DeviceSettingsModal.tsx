@@ -9,6 +9,7 @@ import type {
   WhiteBalance,
 } from '../types';
 import { ALL_PROTOCOL_IDS, IDEAL_MULT_EFFECTS, PROTOCOL_SPECS } from '../protocols/encoders';
+import { getStripCapabilities, isVirtualStrip } from '../drivers/registry';
 import { DEFAULT_WHITE_BALANCE, RGB_ORDERS, sanitizeWhiteBalance } from '../utils/color';
 import { IDEAL_MULT_LABELS, useLanguage } from '../i18n';
 
@@ -84,7 +85,10 @@ export function DeviceSettingsModal({
 
   if (!strip) return null;
 
-  const isIdeal = strip.protocol === 'ideal-t1' || strip.protocol === 'ideal-t2';
+  const isWifi = strip.connectionType === 'wifi';
+  const isVirtual = isVirtualStrip(strip);
+  const caps = getStripCapabilities(strip);
+  const isIdeal = !isWifi && (strip.protocol === 'ideal-t1' || strip.protocol === 'ideal-t2');
   const currentOrder: RgbOrder = strip.rgbOrder ?? 'RGB';
 
   return (
@@ -103,10 +107,18 @@ export function DeviceSettingsModal({
             <h2 id="device-settings-title" className="text-lg font-semibold text-slate-100">
               {t('Настройки ленты', 'Strip settings')}
             </h2>
-            {strip.bleDeviceName && (
-              <p className="mt-0.5 text-xs font-mono text-slate-500">
-                Bluetooth: {strip.bleDeviceName}
+            {isWifi ? (
+              <p className="mt-0.5 text-xs font-mono text-sky-300/90 break-all">
+                WLED{strip.wifiVersion ? ` v${strip.wifiVersion}` : ''}
+                {strip.wifiLedCount ? ` · ${strip.wifiLedCount} LED` : ''}
+                {strip.wifiUrl ? ` · ${strip.wifiUrl}` : ''}
               </p>
+            ) : (
+              strip.bleDeviceName && (
+                <p className="mt-0.5 text-xs font-mono text-slate-500">
+                  Bluetooth: {strip.bleDeviceName}
+                </p>
+              )
             )}
           </div>
           <button
@@ -144,67 +156,80 @@ export function DeviceSettingsModal({
             />
           </label>
 
-          <label className="block space-y-1.5">
-            <span className="text-xs font-medium text-slate-400">
-              {t(
-                'Тип контроллера (если лента не реагирует — попробуйте другой)',
-                'Controller protocol (try another if strip does not respond)',
-              )}
-            </span>
-            <select
-              value={strip.protocol}
-              onChange={(e) => onUpdateProtocol(strip.id, e.target.value as ProtocolId)}
-              className="w-full rounded-xl border border-white/[0.1] bg-[#0B0D12] px-3.5 py-2.5 text-sm text-slate-100 focus:border-white/30 focus:outline-none"
-            >
-              {ALL_PROTOCOL_IDS.map((pid) => (
-                <option key={pid} value={pid}>
-                  {PROTOCOL_SPECS[pid].name}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          {/* RGB Channel Order selector + quick visual check */}
-          <div className="space-y-2 rounded-xl border border-white/[0.08] bg-[#0E1118] p-3.5">
+          {!isWifi && (
             <label className="block space-y-1.5">
-              <span className="text-xs font-medium text-slate-300">
-                {t('Порядок каналов RGB', 'RGB channel order')}
+              <span className="text-xs font-medium text-slate-400">
+                {t(
+                  'Тип контроллера (если лента не реагирует — попробуйте другой)',
+                  'Controller protocol (try another if strip does not respond)',
+                )}
               </span>
               <select
-                value={currentOrder}
-                onChange={(e) => onUpdateRgbOrder(strip.id, e.target.value as RgbOrder)}
-                className="w-full rounded-lg border border-white/[0.1] bg-[#0B0D12] px-3 py-2 font-mono text-xs text-slate-100 focus:border-white/30 focus:outline-none"
+                value={strip.protocol}
+                onChange={(e) => onUpdateProtocol(strip.id, e.target.value as ProtocolId)}
+                className="w-full rounded-xl border border-white/[0.1] bg-[#0B0D12] px-3.5 py-2.5 text-sm text-slate-100 focus:border-white/30 focus:outline-none"
               >
-                {RGB_ORDERS.map((order) => (
-                  <option key={order} value={order}>
-                    {order === 'RGB' ? t('RGB (стандарт)', 'RGB (default)') : order}
+                {ALL_PROTOCOL_IDS.map((pid) => (
+                  <option key={pid} value={pid}>
+                    {PROTOCOL_SPECS[pid].name}
                   </option>
                 ))}
               </select>
             </label>
-            <p className="text-[11px] leading-relaxed text-slate-500">
-              {t(
-                'Если красный, зелёный и синий перепутаны на самой ленте — проверьте кнопками ниже и подберите порядок.',
-                'If red, green, and blue are swapped on the strip, test below and choose the matching order.',
-              )}
-            </p>
-            <div className="grid grid-cols-3 gap-1.5">
-              {CHANNEL_TEST_COLORS.map((tc) => {
-                const label = lang === 'en' ? tc.en : tc.ru;
-                return (
-                  <button
-                    key={tc.ru}
-                    type="button"
-                    onClick={() => void onTestChannelColor(strip, tc.rgb, label)}
-                    className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-white/[0.06] text-slate-200 hover:bg-white/[0.12] transition-colors"
-                  >
-                    <span className={`w-2 h-2 rounded-full ${tc.dotClass}`} />
-                    <span>{label}</span>
-                  </button>
-                );
-              })}
+          )}
+
+          {/* RGB Channel Order selector + quick visual check (only where driver supports it) */}
+          {caps.rgbOrder ? (
+            <div className="space-y-2 rounded-xl border border-white/[0.08] bg-[#0E1118] p-3.5">
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-slate-300">
+                  {t('Порядок каналов RGB', 'RGB channel order')}
+                </span>
+                <select
+                  value={currentOrder}
+                  onChange={(e) => onUpdateRgbOrder(strip.id, e.target.value as RgbOrder)}
+                  className="w-full rounded-lg border border-white/[0.1] bg-[#0B0D12] px-3 py-2 font-mono text-xs text-slate-100 focus:border-white/30 focus:outline-none"
+                >
+                  {RGB_ORDERS.map((order) => (
+                    <option key={order} value={order}>
+                      {order === 'RGB' ? t('RGB (стандарт)', 'RGB (default)') : order}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="text-[11px] leading-relaxed text-slate-500">
+                {t(
+                  'Если красный, зелёный и синий перепутаны на самой ленте — проверьте кнопками ниже и подберите порядок.',
+                  'If red, green, and blue are swapped on the strip, test below and choose the matching order.',
+                )}
+              </p>
+              <div className="grid grid-cols-3 gap-1.5">
+                {CHANNEL_TEST_COLORS.map((tc) => {
+                  const label = lang === 'en' ? tc.en : tc.ru;
+                  return (
+                    <button
+                      key={tc.ru}
+                      type="button"
+                      onClick={() => void onTestChannelColor(strip, tc.rgb, label)}
+                      className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-white/[0.06] text-slate-200 hover:bg-white/[0.12] transition-colors"
+                    >
+                      <span className={`w-2 h-2 rounded-full ${tc.dotClass}`} />
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          ) : (
+            isWifi && (
+              <div className="rounded-xl border border-white/[0.08] bg-[#0E1118] px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-400">
+                {t(
+                  'Порядок каналов RGB/RGBW и число светодиодов настраиваются в самой прошивке WLED (LED Preferences).',
+                  'RGB/RGBW channel order and LED count are configured directly inside WLED firmware (LED Preferences).',
+                )}
+              </div>
+            )
+          )}
 
           {/* White Balance Calibration */}
           {(() => {
@@ -301,7 +326,7 @@ export function DeviceSettingsModal({
             );
           })()}
 
-          {strip.protocol === 'ideal-t2' && (
+          {!isWifi && strip.protocol === 'ideal-t2' && (
             <label className="block space-y-1.5">
               <span className="text-xs font-medium text-slate-400">
                 {t('Способ регулировки яркости (ideal LED+ T2)', 'Brightness mode (ideal LED+ T2)')}
@@ -341,7 +366,7 @@ export function DeviceSettingsModal({
             </span>
           </label>
 
-          {(strip.serviceUuid || strip.characteristicUuid) && (
+          {!isWifi && (strip.serviceUuid || strip.characteristicUuid) && (
             <div className="rounded-xl border border-white/[0.06] bg-[#0B0D12] p-3 space-y-1 text-[11px] font-mono text-slate-400 break-all">
               {strip.serviceUuid && <div>Service: {strip.serviceUuid}</div>}
               {strip.characteristicUuid && <div>Write: {strip.characteristicUuid}</div>}
@@ -484,7 +509,7 @@ export function DeviceSettingsModal({
         <div className="pt-3 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
           {!confirmDelete ? (
             <>
-              {strip.connectionType === 'ble' ? (
+              {!isVirtual ? (
                 strip.connected ? (
                   <button
                     type="button"
@@ -503,12 +528,18 @@ export function DeviceSettingsModal({
                   >
                     <Link2 className="w-3.5 h-3.5" />
                     <span>
-                      {isReconnecting ? t('Подключение...', 'Connecting...') : t('Подключить', 'Connect')}
+                      {isReconnecting
+                        ? t('Проверка...', 'Linking...')
+                        : isWifi
+                          ? t('Проверить', 'Check')
+                          : t('Подключить', 'Connect')}
                     </span>
                   </button>
                 )
               ) : (
-                <span className="text-xs text-slate-500">{t('Демо-лента', 'Demo strip')}</span>
+                <span className="text-xs text-sky-300/80">
+                  {t('Виртуальное устройство', 'Virtual device')}
+                </span>
               )}
 
               <button

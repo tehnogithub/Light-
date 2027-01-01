@@ -95,7 +95,7 @@ export function sanitizeStrip(
       ? Math.min(255, Math.max(0, Math.round(s.magicEffectCode)))
       : 0x8a;
   const connected =
-    s.connectionType === 'ble'
+    s.connectionType === 'ble' || s.connectionType === 'wifi'
       ? options?.preserveLiveConnection
         ? Boolean(options.liveConnected)
         : false

@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { EffectId, LedStrip, RainbowDirection } from '../types';
 import { rgbCss } from '../utils/color';
 import { localizeDefaultText, useLanguage } from '../i18n';
@@ -7,6 +8,7 @@ interface StripVisualizerProps {
 }
 
 const DIODE_COUNT = 24;
+const DIODE_INDICES = Array.from({ length: DIODE_COUNT }, (_, i) => i);
 
 function getStripGradient(strip: LedStrip): string {
   const { color, effect } = strip;
@@ -64,7 +66,7 @@ function getAnimationStyle(
   return {};
 }
 
-export function StripVisualizer({ strips }: StripVisualizerProps) {
+export const StripVisualizer = memo(function StripVisualizer({ strips }: StripVisualizerProps) {
   const { lang, t } = useLanguage();
 
   if (strips.length === 0) {
@@ -129,7 +131,7 @@ export function StripVisualizer({ strips }: StripVisualizerProps) {
 
               {/* Individual SMD 5050 diode dividers */}
               <div aria-hidden="true" className="pointer-events-none absolute inset-x-3 inset-y-0 flex items-center justify-between">
-                {Array.from({ length: DIODE_COUNT }).map((_, i) => (
+                {DIODE_INDICES.map((i) => (
                   <span
                     key={i}
                     className="w-[3px] h-[5px] rounded-[1px]"
@@ -153,4 +155,4 @@ export function StripVisualizer({ strips }: StripVisualizerProps) {
       )}
     </div>
   );
-}
+});

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef } from 'react';
 import type { RGB } from '../types';
 import { clamp, hsvToRgb, rgbToHsv } from '../utils/color';
 import { useLanguage } from '../i18n';
@@ -11,11 +11,20 @@ interface ColorWheelProps {
   size?: number;
 }
 
-export function ColorWheel({ color, brightness, power, onChange, size = 252 }: ColorWheelProps) {
+export const ColorWheel = memo(function ColorWheel({
+  color,
+  brightness,
+  power,
+  onChange,
+  size = 252,
+}: ColorWheelProps) {
   const { t } = useLanguage();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const draggingRef = useRef(false);
-  const [knobPos, setKnobPos] = useState<{ x: number; y: number }>({ x: size / 2, y: size / 2 });
+  const rafRef = useRef<number | null>(null);
+  const pendingPointRef = useRef<{ x: number; y: number } | null>(null);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
 
   // Draw the HSV wheel once per size
   useEffect(() => {
@@ -71,17 +80,26 @@ export function ColorWheel({ color, brightness, power, onChange, size = 252 }: C
     ctx.stroke();
   }, [size]);
 
-  // Sync knob position with external color changes
   useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, []);
+
+  // Derive knob position directly without an extra effect render
+  const knobPos = useMemo(() => {
     const hsv = rgbToHsv(color);
     const radius = size / 2 - 4;
     const angle = (hsv.h * Math.PI) / 180;
     const r = hsv.s * radius;
-    setKnobPos({
+    return {
       x: size / 2 + Math.cos(angle) * r,
       y: size / 2 + Math.sin(angle) * r,
-    });
-  }, [color, size]);
+    };
+  }, [color.r, color.g, color.b, size]);
 
   const pickColor = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
@@ -103,11 +121,18 @@ export function ColorWheel({ color, brightness, power, onChange, size = 252 }: C
     if (hue < 0) hue += 360;
     const sat = clampedDist / radius;
 
-    setKnobPos({
-      x: cx + Math.cos(angle) * clampedDist,
-      y: cy + Math.sin(angle) * clampedDist,
+    onChangeRef.current(hsvToRgb({ h: hue, s: sat, v: 1 }));
+  };
+
+  const schedulePick = (clientX: number, clientY: number) => {
+    pendingPointRef.current = { x: clientX, y: clientY };
+    if (rafRef.current !== null) return;
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null;
+      const pt = pendingPointRef.current;
+      pendingPointRef.current = null;
+      if (pt) pickColor(pt.x, pt.y);
     });
-    onChange(hsvToRgb({ h: hue, s: sat, v: 1 }));
   };
 
   const brightnessOpacity = power ? 0.35 + (brightness / 100) * 0.65 : 0.25;
@@ -120,7 +145,7 @@ export function ColorWheel({ color, brightness, power, onChange, size = 252 }: C
       {/* Ambient soft back-glow mirroring the active strip color */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-4 rounded-full blur-2xl transition-opacity duration-200"
+        className="pointer-events-none absolute inset-4 rounded-full blur-2xl transition-opacity duration-200 will-change-[opacity]"
         style={{
           backgroundColor: `rgb(${color.r}, ${color.g}, ${color.b})`,
           opacity: power ? 0.14 + (brightness / 100) * 0.22 : 0.02,
@@ -142,10 +167,17 @@ export function ColorWheel({ color, brightness, power, onChange, size = 252 }: C
         }}
         onPointerMove={(e) => {
           if (!draggingRef.current) return;
-          pickColor(e.clientX, e.clientY);
+          schedulePick(e.clientX, e.clientY);
         }}
         onPointerUp={(e) => {
           draggingRef.current = false;
+          if (rafRef.current !== null) {
+            cancelAnimationFrame(rafRef.current);
+            rafRef.current = null;
+          }
+          const pt = pendingPointRef.current;
+          pendingPointRef.current = null;
+          if (pt) pickColor(pt.x, pt.y);
           if (e.currentTarget.hasPointerCapture(e.pointerId)) {
             e.currentTarget.releasePointerCapture(e.pointerId);
           }
@@ -160,14 +192,14 @@ export function ColorWheel({ color, brightness, power, onChange, size = 252 }: C
           else if (e.key === 'ArrowDown') nextS = clamp(hsv.s - 0.08, 0, 1);
           else return;
           e.preventDefault();
-          onChange(hsvToRgb({ h: nextH, s: nextS, v: 1 }));
+          onChangeRef.current(hsvToRgb({ h: nextH, s: nextS, v: 1 }));
         }}
       />
 
       {/* Pointer knob */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute w-7 h-7 rounded-full border-2 border-white shadow-[0_2px_12px_rgba(0,0,0,0.75)] transition-transform duration-75"
+        className="pointer-events-none absolute w-7 h-7 rounded-full border-2 border-white shadow-[0_2px_12px_rgba(0,0,0,0.75)] will-change-transform"
         style={{
           left: knobPos.x,
           top: knobPos.y,
@@ -177,4 +209,4 @@ export function ColorWheel({ color, brightness, power, onChange, size = 252 }: C
       />
     </div>
   );
-}
+});

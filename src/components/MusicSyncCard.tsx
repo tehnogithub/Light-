@@ -1,294 +1,415 @@
-import { useEffect, useRef, useState } from 'react';
-import { Mic, MicOff, AlertCircle } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Mic, MicOff, Square, Radio } from 'lucide-react';
 import type { MusicBandMode, MusicPaletteMode, RGB } from '../types';
-import { hsvToRgb } from '../utils/color';
+import { clamp, hsvToRgb, rgbToHex, rgbToHsv } from '../utils/color';
 import { useLanguage } from '../i18n';
 
 interface MusicSyncCardProps {
-  disabled: boolean;
   baseColor: RGB;
+  selectedCount: number;
   onBeatFrame: (rgb: RGB, brightness: number) => void;
+  onActiveChange?: (active: boolean) => void;
 }
 
-export function MusicSyncCard({ disabled, baseColor, onBeatFrame }: MusicSyncCardProps) {
+const BAND_OPTIONS: ReadonlyArray<{ id: MusicBandMode; ru: string; en: string }> = [
+  { id: 'bass', ru: 'Бас', en: 'Bass' },
+  { id: 'vocal', ru: 'Вокал', en: 'Vocals' },
+  { id: 'full', ru: 'Весь спектр', en: 'Full range' },
+];
+
+const PALETTE_OPTIONS: ReadonlyArray<{ id: MusicPaletteMode; ru: string; en: string }> = [
+  { id: 'single', ru: 'Текущий цвет', en: 'Current color' },
+  { id: 'spectrum', ru: 'Спектр', en: 'Spectrum' },
+  { id: 'pulse', ru: 'Пульс', en: 'Pulse' },
+];
+
+export function MusicSyncCard({
+  baseColor,
+  selectedCount,
+  onBeatFrame,
+  onActiveChange,
+}: MusicSyncCardProps) {
   const { t } = useLanguage();
   const [active, setActive] = useState(false);
-  const [palette, setPalette] = useState<MusicPaletteMode>('spectrum');
-  const [band, setBand] = useState<MusicBandMode>('bass');
-  const [sensitivity, setSensitivity] = useState(65);
-  const [smoothing, setSmoothing] = useState(55);
-  const [level, setLevel] = useState(0);
-  const [peak, setPeak] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [band, setBand] = useState<MusicBandMode>('bass');
+  const [paletteMode, setPaletteMode] = useState<MusicPaletteMode>('spectrum');
+  const [sensitivity, setSensitivity] = useState(1.6);
+  const [minBrightness, setMinBrightness] = useState(12);
+  const [maxBrightness, setMaxBrightness] = useState(95);
 
-  const streamRef = useRef<MediaStream | null>(null);
+  const meterBarRef = useRef<HTMLDivElement | null>(null);
+  const meterValRef = useRef<HTMLSpanElement | null>(null);
+  const previewDotRef = useRef<HTMLSpanElement | null>(null);
+
   const audioCtxRef = useRef<AudioContext | null>(null);
-  const analyserRef = useRef<AnalyserNode | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number | null>(null);
   const lastDispatchRef = useRef<number>(0);
-  const hueRef = useRef<number>(0);
+  const hueRef = useRef<number>(rgbToHsv(baseColor).h);
   const smoothLevelRef = useRef<number>(0);
-  const peakRef = useRef<number>(0);
-  const sensitivityRef = useRef<number>(sensitivity);
-  const smoothingRef = useRef<number>(smoothing);
-  const paletteRef = useRef<MusicPaletteMode>(palette);
-  const bandRef = useRef<MusicBandMode>(band);
-  const baseColorRef = useRef<RGB>(baseColor);
-  const onBeatFrameRef = useRef(onBeatFrame);
 
-  sensitivityRef.current = sensitivity;
-  smoothingRef.current = smoothing;
-  paletteRef.current = palette;
-  bandRef.current = band;
-  baseColorRef.current = baseColor;
+  const settingsRef = useRef({
+    band,
+    paletteMode,
+    sensitivity,
+    minBrightness,
+    maxBrightness,
+    baseColor,
+  });
+  settingsRef.current = {
+    band,
+    paletteMode,
+    sensitivity,
+    minBrightness,
+    maxBrightness,
+    baseColor,
+  };
+
+  const onBeatFrameRef = useRef(onBeatFrame);
   onBeatFrameRef.current = onBeatFrame;
 
-  useEffect(() => {
-    if (analyserRef.current) {
-      analyserRef.current.smoothingTimeConstant = 0.25 + (smoothing / 100) * 0.65;
-    }
-  }, [smoothing]);
-
-  const stop = () => {
-    if (rafRef.current) {
+  const stop = useCallback(() => {
+    if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
     if (streamRef.current) {
-      streamRef.current.getTracks().forEach((tr) => tr.stop());
+      streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
     }
     if (audioCtxRef.current) {
       void audioCtxRef.current.close().catch(() => {});
       audioCtxRef.current = null;
     }
-    analyserRef.current = null;
     smoothLevelRef.current = 0;
-    peakRef.current = 0;
+    if (meterBarRef.current) meterBarRef.current.style.width = '0%';
+    if (meterValRef.current) meterValRef.current.textContent = '0%';
     setActive(false);
-    setLevel(0);
-    setPeak(0);
-  };
+    onActiveChange?.(false);
+  }, [onActiveChange]);
 
   useEffect(() => {
     return () => stop();
-  }, []);
+  }, [stop]);
 
   const start = async () => {
     setError(null);
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setError(t('Микрофон недоступен в этом браузере.', 'Microphone is unavailable in this browser.'));
+    if (selectedCount === 0) {
+      setError(
+        t(
+          'Сначала выберите хотя бы одну ленту во вкладке «Устройства».',
+          'Select at least one strip on the Devices tab first.',
+        ),
+      );
       return;
     }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setError(
+        t(
+          'Браузер не поддерживает захват микрофона (нужен HTTPS).',
+          'Browser does not support microphone capture (HTTPS required).',
+        ),
+      );
+      return;
+    }
+
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const ctx = new AudioContext();
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+        },
+      });
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AudioCtx();
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
+      }
       const source = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
-      analyser.fftSize = 128;
-      analyser.smoothingTimeConstant = 0.25 + (smoothingRef.current / 100) * 0.65;
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.6;
       source.connect(analyser);
 
       streamRef.current = stream;
       audioCtxRef.current = ctx;
-      analyserRef.current = analyser;
+      hueRef.current = rgbToHsv(settingsRef.current.baseColor).h;
+      const bins = new Uint8Array(analyser.frequencyBinCount);
+
       setActive(true);
+      onActiveChange?.(true);
 
-      const data = new Uint8Array(analyser.frequencyBinCount);
+      const loop = (now: number) => {
+        analyser.getByteFrequencyData(bins);
+        const cfg = settingsRef.current;
 
-      const tick = (now: number) => {
-        analyser.getByteFrequencyData(data);
-        const currentBand = bandRef.current;
-        const startBin = currentBand === 'vocal' ? 5 : 0;
-        const endBin =
-          currentBand === 'bass'
-            ? Math.min(data.length, 6)
-            : currentBand === 'vocal'
-              ? Math.min(data.length, 20)
-              : Math.min(data.length, 32);
-        const count = Math.max(1, endBin - startBin);
-        let sum = 0;
-        for (let i = startBin; i < endBin; i++) sum += data[i];
-        const avg = sum / (count * 255);
-        const rawBoosted = Math.min(1, avg * (0.85 + (sensitivityRef.current / 100) * 2.4));
-
-        // Exponential smoothing keeps transitions fluid and suppresses ambient noise spikes
-        const alpha = Math.max(0.08, 1 - (smoothingRef.current / 100) * 0.88);
-        smoothLevelRef.current = smoothLevelRef.current + (rawBoosted - smoothLevelRef.current) * alpha;
-        const boosted = smoothLevelRef.current;
-
-        peakRef.current = Math.max(boosted, peakRef.current - 0.008);
-        setLevel(boosted);
-        setPeak(peakRef.current);
-
-        if (now - lastDispatchRef.current >= 120) {
-          lastDispatchRef.current = now;
-          const brightness = Math.max(8, Math.min(100, Math.round(12 + boosted * 88)));
-          const mode = paletteRef.current;
-
-          let nextColor = baseColorRef.current;
-          if (mode === 'spectrum') {
-            hueRef.current = (hueRef.current + 5 + boosted * 30) % 360;
-            nextColor = hsvToRgb({ h: hueRef.current, s: 0.92, v: 1 });
-          } else if (mode === 'pulse') {
-            const h = boosted > 0.6 ? 345 : boosted > 0.35 ? 28 : 210;
-            nextColor = hsvToRgb({ h, s: 0.95, v: 1 });
-          }
-
-          onBeatFrameRef.current(nextColor, brightness);
+        let startBin = 0;
+        let endBin = bins.length;
+        if (cfg.band === 'bass') {
+          startBin = 1;
+          endBin = Math.max(8, Math.floor(bins.length * 0.14));
+        } else if (cfg.band === 'vocal') {
+          startBin = Math.floor(bins.length * 0.14);
+          endBin = Math.floor(bins.length * 0.55);
         }
 
-        rafRef.current = requestAnimationFrame(tick);
+        let sum = 0;
+        let count = 0;
+        for (let i = startBin; i < endBin; i += 1) {
+          sum += bins[i];
+          count += 1;
+        }
+        const rawNorm = count > 0 ? sum / (count * 255) : 0;
+        const boosted = clamp(rawNorm * cfg.sensitivity, 0, 1);
+        const smooth = smoothLevelRef.current * 0.45 + boosted * 0.55;
+        smoothLevelRef.current = smooth;
+
+        const pct = Math.round(smooth * 100);
+        if (meterBarRef.current) {
+          meterBarRef.current.style.width = `${pct}%`;
+        }
+        if (meterValRef.current) {
+          meterValRef.current.textContent = `${pct}%`;
+        }
+
+        if (now - lastDispatchRef.current >= 115 && !document.hidden) {
+          lastDispatchRef.current = now;
+          const lo = Math.min(cfg.minBrightness, cfg.maxBrightness);
+          const hi = Math.max(cfg.minBrightness, cfg.maxBrightness);
+          const brightness = clamp(Math.round(lo + (hi - lo) * smooth), 1, 100);
+
+          let rgb: RGB = cfg.baseColor;
+          if (cfg.paletteMode === 'spectrum') {
+            hueRef.current = (hueRef.current + 3 + smooth * 22) % 360;
+            rgb = hsvToRgb({ h: hueRef.current, s: 1, v: 1 });
+          } else if (cfg.paletteMode === 'pulse') {
+            if (smooth > 0.55) {
+              hueRef.current = (hueRef.current + 42) % 360;
+            } else {
+              hueRef.current = (hueRef.current + 1.5) % 360;
+            }
+            rgb = hsvToRgb({ h: hueRef.current, s: clamp(0.75 + smooth * 0.25, 0, 1), v: 1 });
+          }
+
+          if (previewDotRef.current) {
+            previewDotRef.current.style.backgroundColor = rgbToHex(rgb);
+            previewDotRef.current.style.opacity = String(0.35 + (brightness / 100) * 0.65);
+          }
+
+          onBeatFrameRef.current(rgb, brightness);
+        }
+
+        rafRef.current = requestAnimationFrame(loop);
       };
 
-      rafRef.current = requestAnimationFrame(tick);
-    } catch {
-      setError(
-        t(
-          'Не удалось получить доступ к микрофону. Разрешите доступ в браузере.',
-          'Could not access the microphone. Allow permission in your browser.',
-        ),
-      );
+      rafRef.current = requestAnimationFrame(loop);
+    } catch (err) {
       stop();
+      const message =
+        err instanceof Error && err.name === 'NotAllowedError'
+          ? t(
+              'Доступ к микрофону запрещён. Разрешите доступ в настройках браузера.',
+              'Microphone permission denied. Allow access in browser settings.',
+            )
+          : t(
+              'Не удалось запустить микрофон. Проверьте устройство ввода.',
+              'Could not start microphone. Check your audio input device.',
+            );
+      setError(message);
     }
   };
 
   return (
-    <div className="rounded-2xl border border-white/[0.08] bg-[#12151D] p-5 space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
-          {active ? (
-            <Mic className="w-4 h-4 text-emerald-400" />
-          ) : (
-            <MicOff className="w-4 h-4 text-slate-400" />
-          )}
-          <span>{t('Светомузыка (микрофон)', 'Music sync (mic)')}</span>
+    <div className="rounded-2xl border border-white/[0.08] bg-[#13161E] p-4 sm:p-5 space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <Radio className={`w-4 h-4 ${active ? 'text-emerald-400' : 'text-slate-400'}`} />
+            <h3 className="text-base font-semibold text-slate-100">
+              {t('Светомузыка (микрофон)', 'Music sync (microphone)')}
+            </h3>
+            {active && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-400/30 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                {t('В эфире', 'Live')}
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-slate-400">
+            {t(
+              'Звук обрабатывается локально в браузере и никуда не отправляется. Для экономии канала частота ограничена ~8–9 Гц.',
+              'Audio is analyzed locally in your browser and never uploaded. Output is throttled to ~8–9 Hz for stable BLE/Wi-Fi control.',
+            )}
+          </p>
         </div>
 
         <button
           type="button"
-          disabled={disabled && !active}
           onClick={() => (active ? stop() : void start())}
-          className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap disabled:opacity-40 ${
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-colors whitespace-nowrap ${
             active
-              ? 'bg-rose-500/20 text-rose-200 hover:bg-rose-500/30'
-              : 'bg-white/[0.1] text-slate-100 hover:bg-white/[0.16]'
+              ? 'bg-rose-500/20 text-rose-100 border border-rose-400/35 hover:bg-rose-500/30'
+              : 'bg-slate-100 text-[#0B0D12] hover:bg-white'
           }`}
         >
-          {active ? t('Остановить', 'Stop') : t('Включить', 'Start')}
+          {active ? (
+            <>
+              <Square className="w-4 h-4 fill-current" />
+              {t('Остановить', 'Stop')}
+            </>
+          ) : (
+            <>
+              <Mic className="w-4 h-4" />
+              {t('Включить микрофон', 'Start microphone')}
+            </>
+          )}
         </button>
       </div>
 
-      {/* Live audio meter bar with peak marker */}
-      <div className="relative h-2 rounded-full bg-[#0B0D12] border border-white/[0.06] overflow-hidden">
-        <div
-          className="h-full rounded-full transition-transform duration-75 origin-left"
-          style={{
-            transform: `scaleX(${active ? Math.max(0.02, level) : 0})`,
-            background:
-              palette === 'single'
-                ? `rgb(${baseColor.r}, ${baseColor.g}, ${baseColor.b})`
-                : 'linear-gradient(90deg, #38BDF8 0%, #34D399 45%, #F59E0B 75%, #F43F5E 100%)',
-          }}
-        />
-        {active && peak > 0.04 && (
-          <div
-            aria-hidden="true"
-            className="absolute top-0 bottom-0 w-0.5 bg-white/80"
-            style={{ left: `${Math.min(99, peak * 100)}%` }}
-          />
-        )}
-      </div>
-
-      <div className="grid grid-cols-3 gap-1.5">
-        {([
-          ['single', t('Один цвет', 'Single')],
-          ['spectrum', t('Спектр', 'Spectrum')],
-          ['pulse', t('Импульс', 'Pulse')],
-        ] as const).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setPalette(id)}
-            className={`px-2 py-1.5 rounded-lg text-[11px] font-medium border transition-colors whitespace-nowrap ${
-              palette === id
-                ? 'bg-slate-100 border-slate-100 text-[#0B0D12]'
-                : 'bg-[#0B0D12] border-white/[0.08] text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
-      <div className="space-y-1.5">
-        <div className="text-[11px] text-slate-500">{t('Диапазон частот', 'Frequency band')}</div>
-        <div className="grid grid-cols-3 gap-1.5">
-          {([
-            ['bass', t('Бас', 'Bass')],
-            ['vocal', t('Вокал', 'Vocal')],
-            ['full', t('Весь звук', 'Full')],
-          ] as const).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setBand(id)}
-              className={`px-2 py-1.5 rounded-lg text-[11px] font-medium border transition-colors whitespace-nowrap ${
-                band === id
-                  ? 'bg-sky-500/20 border-sky-400/50 text-sky-100'
-                  : 'bg-[#0B0D12] border-white/[0.08] text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>{t('Чувствительность', 'Sensitivity')}</span>
-            <span className="font-mono tabular-nums text-slate-300">{sensitivity}%</span>
-          </div>
-          <input
-            type="range"
-            min={10}
-            max={100}
-            value={sensitivity}
-            onChange={(e) => setSensitivity(Number(e.target.value))}
-            className="studio-slider w-full"
-            style={{
-              background: `linear-gradient(90deg, #1E2430 0%, #94A3B8 ${sensitivity}%, #1E2430 ${sensitivity}%)`,
-            }}
-          />
-        </div>
-
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>{t('Плавность', 'Smoothing')}</span>
-            <span className="font-mono tabular-nums text-slate-300">{smoothing}%</span>
-          </div>
-          <input
-            type="range"
-            min={0}
-            max={90}
-            value={smoothing}
-            onChange={(e) => setSmoothing(Number(e.target.value))}
-            className="studio-slider w-full"
-            style={{
-              background: `linear-gradient(90deg, #1E2430 0%, #38BDF8 ${smoothing}%, #1E2430 ${smoothing}%)`,
-            }}
-          />
-        </div>
-      </div>
-
       {error && (
-        <div className="flex items-start gap-2 text-xs text-amber-200 bg-amber-500/10 border border-amber-400/20 rounded-lg p-2.5">
-          <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0 text-amber-400" />
+        <div className="flex items-start gap-2 rounded-xl border border-rose-400/30 bg-rose-500/10 px-3 py-2.5 text-xs text-rose-200">
+          <MicOff className="w-4 h-4 shrink-0 mt-0.5" />
           <span>{error}</span>
         </div>
       )}
+
+      {/* Live audio level meter */}
+      <div className="rounded-xl border border-white/[0.06] bg-[#0D1017] p-3 space-y-2">
+        <div className="flex items-center justify-between text-xs">
+          <div className="flex items-center gap-2 text-slate-400">
+            <span
+              ref={previewDotRef}
+              className="w-3 h-3 rounded-full border border-white/20 transition-opacity"
+              style={{ backgroundColor: rgbToHex(baseColor) }}
+            />
+            <span>{t('Уровень сигнала', 'Signal level')}</span>
+          </div>
+          <span ref={meterValRef} className="font-mono text-slate-200 tabular-nums">
+            0%
+          </span>
+        </div>
+        <div className="h-2.5 w-full rounded-full bg-white/[0.06] overflow-hidden">
+          <div
+            ref={meterBarRef}
+            className="h-full rounded-full bg-gradient-to-r from-sky-400 via-emerald-400 to-amber-300 transition-[width] duration-75"
+            style={{ width: '0%' }}
+          />
+        </div>
+      </div>
+
+      {/* Mode selectors */}
+      <div className="grid sm:grid-cols-2 gap-4">
+        <div className="space-y-2">
+          <div className="text-xs font-medium text-slate-400">
+            {t('Частотный диапазон', 'Frequency band')}
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {BAND_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setBand(opt.id)}
+                className={`px-2.5 py-2 rounded-lg text-xs font-medium border transition-colors ${
+                  band === opt.id
+                    ? 'border-white/30 bg-white/[0.12] text-white'
+                    : 'border-white/[0.08] bg-white/[0.03] text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {t(opt.ru, opt.en)}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <div className="text-xs font-medium text-slate-400">
+            {t('Режим цвета', 'Color mode')}
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {PALETTE_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setPaletteMode(opt.id)}
+                className={`px-2.5 py-2 rounded-lg text-xs font-medium border transition-colors ${
+                  paletteMode === opt.id
+                    ? 'border-white/30 bg-white/[0.12] text-white'
+                    : 'border-white/[0.08] bg-white/[0.03] text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {t(opt.ru, opt.en)}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Sliders */}
+      <div className="grid sm:grid-cols-3 gap-4 pt-1">
+        <label className="space-y-1.5 block">
+          <div className="flex justify-between text-xs">
+            <span className="text-slate-400">{t('Чувствительность', 'Sensitivity')}</span>
+            <span className="font-mono text-slate-200 tabular-nums">{sensitivity.toFixed(1)}×</span>
+          </div>
+          <input
+            type="range"
+            min={0.5}
+            max={3}
+            step={0.1}
+            value={sensitivity}
+            onChange={(e) => setSensitivity(Number(e.target.value))}
+            className="w-full accent-slate-100"
+          />
+        </label>
+
+        <label className="space-y-1.5 block">
+          <div className="flex justify-between text-xs">
+            <span className="text-slate-400">{t('Мин. яркость', 'Min brightness')}</span>
+            <span className="font-mono text-slate-200 tabular-nums">{minBrightness}%</span>
+          </div>
+          <input
+            type="range"
+            min={1}
+            max={60}
+            step={1}
+            value={minBrightness}
+            onChange={(e) => setMinBrightness(Number(e.target.value))}
+            className="w-full accent-slate-100"
+          />
+        </label>
+
+        <label className="space-y-1.5 block">
+          <div className="flex justify-between text-xs">
+            <span className="text-slate-400">{t('Макс. яркость', 'Max brightness')}</span>
+            <span className="font-mono text-slate-200 tabular-nums">{maxBrightness}%</span>
+          </div>
+          <input
+            type="range"
+            min={40}
+            max={100}
+            step={1}
+            value={maxBrightness}
+            onChange={(e) => setMaxBrightness(Number(e.target.value))}
+            className="w-full accent-slate-100"
+          />
+        </label>
+      </div>
+
+      <p className="text-[11px] text-slate-500">
+        {selectedCount > 0
+          ? t(
+              `Активные цели: ${selectedCount} шт. При уходе с вкладки «Сцены» микрофон автоматически выключается.`,
+              `Active targets: ${selectedCount}. Leaving the Scenes tab automatically turns off the microphone.`,
+            )
+          : t(
+              'Нет выбранных лент — выберите устройства на вкладке «Устройства».',
+              'No strips selected — pick devices on the Devices tab.',
+            )}
+      </p>
     </div>
   );
 }

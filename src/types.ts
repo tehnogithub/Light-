@@ -33,6 +33,8 @@ export interface ScheduleItem {
   color?: RGB;
   effect?: EffectId;
   sceneId?: string;
+  smoothDurationMin?: number; // >0 = smooth sunrise (on) or smooth sunset (off)
+  sunriseWarm?: boolean; // true = warm sunrise color shift, false = keep current color
   lastTriggeredKey?: string;
 }
 
@@ -41,6 +43,8 @@ export interface SleepTimerState {
   endsAt: number; // timestamp ms
   totalSeconds: number;
   fadeOut: boolean;
+  fadeDurationSeconds?: number; // defaults to 60s for sleep timer, or full duration for sunset
+  isSunset?: boolean;
   targetIds: string[]; // empty = all strips
   initialBrightnessMap: Record<string, number>;
 }
@@ -107,7 +111,7 @@ export interface LedStrip {
   name: string;
   room: string;
   protocol: ProtocolId;
-  connectionType: 'ble' | 'virtual';
+  connectionType: 'ble' | 'wifi' | 'virtual';
   connected: boolean;
   selected: boolean;
   power: boolean;
@@ -127,6 +131,10 @@ export interface LedStrip {
   bleDeviceName?: string;
   serviceUuid?: string;
   characteristicUuid?: string;
+  wifiProtocol?: 'wled';
+  wifiUrl?: string;
+  wifiVersion?: string;
+  wifiLedCount?: number;
   autoRestoreOnConnect?: boolean;
   lastError?: string;
   isBusy?: boolean;
@@ -154,6 +162,7 @@ export interface EncodedPacket {
   plaintextBytes?: Uint8Array;
   encrypted: boolean;
   note?: string;
+  wifiPayload?: Record<string, unknown>;
 }
 
 export interface PacketLogEntry {

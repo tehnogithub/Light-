@@ -1,12 +1,8 @@
 import { useMemo, useState } from 'react';
-import { Clock, Cpu, Moon, Sunrise } from 'lucide-react';
+import { Clock, Cpu, Moon, Sunrise, Sunset } from 'lucide-react';
 import type { LedScene, LedStrip, RGB, ScheduleItem, SleepTimerState, SunriseState } from '../types';
-import {
-  bytesToHex,
-  encodeHardwareSchedule,
-  supportsHardwareClock,
-  supportsHardwareSchedule,
-} from '../protocols/encoders';
+import { bytesToHex, encodeHardwareSchedule } from '../protocols/encoders';
+import { getStripCapabilities } from '../drivers/registry';
 import { PRESET_SCENE_TEXT, WEEKDAY_LABELS, localizeDefaultText, useLanguage } from '../i18n';
 
 interface SchedulesViewProps {
@@ -20,7 +16,13 @@ interface SchedulesViewProps {
   currentColor: RGB;
   onUpsertSchedule: (item: ScheduleItem) => void;
   onSyncAllClocks: () => Promise<void>;
-  onStartSleepTimer: (minutes: number, fadeOut: boolean, targetIds: string[]) => void;
+  onStartSleepTimer: (
+    minutes: number,
+    fadeOut: boolean,
+    targetIds: string[],
+    fadeDurationSeconds?: number,
+    isSunset?: boolean,
+  ) => void;
   onCancelSleepTimer: () => void;
   onStartSunrise: (
     minutes: number,
@@ -73,16 +75,20 @@ function TimerBlock({
     onChange({ ...item, days: nextDays });
   };
 
+  const SMOOTH_DURATIONS = [5, 10, 15, 20, 30];
+  const isSmoothEnabled = (item.smoothDurationMin ?? 0) > 0;
+
   const [hhStr, mmStr] = item.time.split(':');
-  const pkt = showHex
-    ? encodeHardwareSchedule('lotus', {
-        hour: Number(hhStr) || 0,
-        minute: Number(mmStr) || 0,
-        days: item.days,
-        action: item.action,
-        enabled: item.enabled,
-      })
-    : null;
+  const pkt =
+    showHex && !isSmoothEnabled
+      ? encodeHardwareSchedule('lotus', {
+          hour: Number(hhStr) || 0,
+          minute: Number(mmStr) || 0,
+          days: item.days,
+          action: item.action,
+          enabled: item.enabled,
+        })
+      : null;
 
   return (
     <section className="rounded-2xl border border-white/[0.08] bg-[#12151D] overflow-hidden">
@@ -150,94 +156,254 @@ function TimerBlock({
       </div>
 
       {item.action === 'on' && (
-        <div className="px-5 sm:px-6 py-4 border-t border-white/[0.07] space-y-3">
+        <div className="px-5 sm:px-6 py-4 border-t border-white/[0.07] space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="text-sm text-slate-400">
-              {t('Режим при включении', 'Action on wake')}
+            <span className="inline-flex items-center gap-2 text-sm text-slate-300">
+              <Sunrise className="w-4 h-4 text-amber-400" />
+              <span>{t('Плавный рассвет', 'Smooth sunrise')}</span>
             </span>
-            <div className="inline-flex rounded-lg border border-white/[0.1] bg-[#0B0D12] p-0.5 text-xs font-medium">
-              <button
-                type="button"
-                onClick={() => {
-                  const { brightness: _b, color: _c, effect: _e, sceneId: _s, ...rest } = item;
-                  onChange(rest);
-                }}
-                className={`px-3 py-1.5 rounded-md transition-colors ${
-                  mode === 'keep'
-                    ? 'bg-slate-100 text-[#0B0D12]'
-                    : 'text-slate-400 hover:text-slate-100'
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isSmoothEnabled}
+              onClick={() =>
+                onChange(
+                  isSmoothEnabled
+                    ? { ...item, smoothDurationMin: undefined }
+                    : {
+                        ...item,
+                        smoothDurationMin: 15,
+                        sunriseWarm: item.sunriseWarm ?? false,
+                        brightness: item.brightness ?? Math.max(fallbackBrightness, 80),
+                        sceneId: undefined,
+                      },
+                )
+              }
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                isSmoothEnabled ? 'bg-amber-400' : 'bg-[#2A3040]'
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                  isSmoothEnabled ? 'translate-x-6' : 'translate-x-1'
                 }`}
-              >
-                {t('Текущая', 'Current')}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const { sceneId: _s, ...rest } = item;
-                  onChange({ ...rest, brightness: item.brightness ?? fallbackBrightness });
-                }}
-                className={`px-3 py-1.5 rounded-md transition-colors ${
-                  mode === 'custom'
-                    ? 'bg-slate-100 text-[#0B0D12]'
-                    : 'text-slate-400 hover:text-slate-100'
-                }`}
-              >
-                {t('Своя', 'Custom')}
-              </button>
-              <button
-                type="button"
-                disabled={scenes.length === 0}
-                onClick={() => {
-                  const first = scenes[0];
-                  if (!first) return;
-                  const { brightness: _b, color: _c, effect: _e, ...rest } = item;
-                  onChange({ ...rest, sceneId: item.sceneId ?? first.id });
-                }}
-                className={`px-3 py-1.5 rounded-md transition-colors disabled:opacity-40 ${
-                  mode === 'scene'
-                    ? 'bg-slate-100 text-[#0B0D12]'
-                    : 'text-slate-400 hover:text-slate-100'
-                }`}
-              >
-                {t('Сцена', 'Scene')}
-              </button>
-            </div>
+              />
+            </button>
           </div>
 
-          {mode === 'custom' && item.brightness != null && (
-            <div className="flex items-center gap-3">
-              <input
-                type="range"
-                min={1}
-                max={100}
-                value={item.brightness}
-                onChange={(e) => onChange({ ...item, brightness: Number(e.target.value) })}
-                aria-label={t('Яркость при включении', 'Brightness on wake')}
-                className="flex-1 studio-slider"
-              />
-              <span className="w-11 text-right font-mono text-xs text-slate-200 tabular-nums">
-                {item.brightness}%
-              </span>
-            </div>
-          )}
+          {isSmoothEnabled ? (
+            <div className="space-y-3 rounded-xl bg-[#0B0D12] border border-amber-400/20 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-slate-400">{t('Длительность', 'Duration')}</span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {SMOOTH_DURATIONS.map((min) => (
+                    <button
+                      key={min}
+                      type="button"
+                      onClick={() => onChange({ ...item, smoothDurationMin: min })}
+                      className={`px-2.5 py-1 rounded-md text-xs font-mono tabular-nums border transition-colors ${
+                        item.smoothDurationMin === min
+                          ? 'bg-amber-400 border-amber-400 text-[#0B0D12] font-semibold'
+                          : 'bg-[#12151D] border-white/[0.1] text-slate-300 hover:border-amber-400/40'
+                      }`}
+                    >
+                      {min} {t('мин', 'm')}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-          {mode === 'scene' && (
-            <select
-              value={item.sceneId ?? ''}
-              onChange={(e) => onChange({ ...item, sceneId: e.target.value || undefined })}
-              aria-label={t('Выберите сцену для расписания', 'Select schedule scene')}
-              className="w-full rounded-xl border border-white/[0.1] bg-[#0B0D12] px-3.5 py-2.5 text-sm text-slate-100 focus:border-white/30 focus:outline-none"
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs text-slate-400">
+                  <span>{t('Выход на яркость', 'Target brightness')}</span>
+                  <span className="font-mono text-slate-200 tabular-nums">
+                    {item.brightness ?? 85}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={10}
+                  max={100}
+                  value={item.brightness ?? 85}
+                  onChange={(e) => onChange({ ...item, brightness: Number(e.target.value) })}
+                  className="studio-slider w-full"
+                  style={{
+                    background: `linear-gradient(90deg, #EA580C 0%, #F59E0B ${item.brightness ?? 85}%, #1E2430 ${item.brightness ?? 85}%)`,
+                  }}
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-slate-400">{t('Цвет при рассвете', 'Sunrise color')}</span>
+                <div className="inline-flex rounded-lg border border-white/[0.1] bg-[#12151D] p-0.5 text-[11px] font-medium">
+                  <button
+                    type="button"
+                    onClick={() => onChange({ ...item, sunriseWarm: false })}
+                    className={`px-2.5 py-1 rounded-md transition-colors ${
+                      !item.sunriseWarm ? 'bg-slate-100 text-[#0B0D12]' : 'text-slate-400 hover:text-slate-100'
+                    }`}
+                  >
+                    {t('Мой текущий цвет', 'Current color')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChange({ ...item, sunriseWarm: true })}
+                    className={`px-2.5 py-1 rounded-md transition-colors ${
+                      item.sunriseWarm ? 'bg-amber-400 text-[#0B0D12]' : 'text-slate-400 hover:text-slate-100'
+                    }`}
+                  >
+                    {t('Тёплый рассвет', 'Warm sunrise')}
+                  </button>
+                </div>
+              </div>
+
+              <p className="text-[11px] leading-relaxed text-amber-200/70">
+                {t(
+                  'Плавно разгорается с 1% до выбранной яркости (работает, пока открыт СветоПульт).',
+                  'Smoothly ramps from 1% to target brightness while SvetoPult is open.',
+                )}
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span className="text-sm text-slate-400">
+                  {t('Яркость при включении', 'Brightness on wake')}
+                </span>
+                <div className="inline-flex rounded-lg border border-white/[0.1] bg-[#0B0D12] p-0.5 text-xs font-medium">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const { brightness: _b, color: _c, effect: _e, sceneId: _s, ...rest } = item;
+                      onChange(rest);
+                    }}
+                    className={`px-3 py-1.5 rounded-md transition-colors ${
+                      mode === 'keep'
+                        ? 'bg-slate-100 text-[#0B0D12]'
+                        : 'text-slate-400 hover:text-slate-100'
+                    }`}
+                  >
+                    {t('Текущая', 'Current')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const { sceneId: _s, ...rest } = item;
+                      onChange({ ...rest, brightness: item.brightness ?? fallbackBrightness });
+                    }}
+                    className={`px-3 py-1.5 rounded-md transition-colors ${
+                      mode === 'custom'
+                        ? 'bg-slate-100 text-[#0B0D12]'
+                        : 'text-slate-400 hover:text-slate-100'
+                    }`}
+                  >
+                    {t('Своя', 'Custom')}
+                  </button>
+                </div>
+              </div>
+
+              {mode === 'custom' && item.brightness != null && (
+                <div className="flex items-center gap-3">
+                  <input
+                    type="range"
+                    min={1}
+                    max={100}
+                    value={item.brightness}
+                    onChange={(e) => onChange({ ...item, brightness: Number(e.target.value) })}
+                    aria-label={t('Яркость при включении', 'Brightness on wake')}
+                    className="flex-1 studio-slider"
+                  />
+                  <span className="w-11 text-right font-mono text-xs text-slate-200 tabular-nums">
+                    {item.brightness}%
+                  </span>
+                </div>
+              )}
+
+              {mode === 'scene' && item.sceneId && (
+                <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
+                  <span>
+                    {t('Ранее привязанная сцена:', 'Previously linked scene:')}{' '}
+                    {(() => {
+                      const sc = scenes.find((x) => x.id === item.sceneId);
+                      const loc = sc?.isPreset ? PRESET_SCENE_TEXT[sc.id] : undefined;
+                      return loc ? (lang === 'en' ? loc.nameEn : loc.nameRu) : (sc?.name ?? item.sceneId);
+                    })()}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const { sceneId: _s, ...rest } = item;
+                      onChange(rest);
+                    }}
+                    className="text-slate-200 hover:text-white underline"
+                  >
+                    {t('Сбросить', 'Clear')}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {item.action === 'off' && (
+        <div className="px-5 sm:px-6 py-4 border-t border-white/[0.07] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <span className="inline-flex items-center gap-2 text-sm text-slate-300">
+              <Sunset className="w-4 h-4 text-sky-400" />
+              <span>{t('Плавный закат', 'Smooth sunset')}</span>
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isSmoothEnabled}
+              onClick={() =>
+                onChange(
+                  isSmoothEnabled
+                    ? { ...item, smoothDurationMin: undefined }
+                    : { ...item, smoothDurationMin: 15 },
+                )
+              }
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                isSmoothEnabled ? 'bg-sky-400' : 'bg-[#2A3040]'
+              }`}
             >
-              {scenes.map((sc) => {
-                const loc = sc.isPreset ? PRESET_SCENE_TEXT[sc.id] : undefined;
-                const scName = loc ? (lang === 'en' ? loc.nameEn : loc.nameRu) : sc.name;
-                return (
-                  <option key={sc.id} value={sc.id}>
-                    {scName} ({sc.brightness}%)
-                  </option>
-                );
-              })}
-            </select>
+              <span
+                className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                  isSmoothEnabled ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+
+          {isSmoothEnabled && (
+            <div className="space-y-2.5 rounded-xl bg-[#0B0D12] border border-sky-400/20 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-slate-400">{t('Затухание за', 'Fade over')}</span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {SMOOTH_DURATIONS.map((min) => (
+                    <button
+                      key={min}
+                      type="button"
+                      onClick={() => onChange({ ...item, smoothDurationMin: min })}
+                      className={`px-2.5 py-1 rounded-md text-xs font-mono tabular-nums border transition-colors ${
+                        item.smoothDurationMin === min
+                          ? 'bg-sky-400 border-sky-400 text-[#0B0D12] font-semibold'
+                          : 'bg-[#12151D] border-white/[0.1] text-slate-300 hover:border-sky-400/40'
+                      }`}
+                    >
+                      {min} {t('мин', 'm')}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <p className="text-[11px] leading-relaxed text-sky-200/75">
+                {t(
+                  'Плавно убавляет яркость до 1% и выключает ленту, не меняя ваш выбранный цвет или режим (работает, пока открыт СветоПульт).',
+                  'Smoothly fades brightness down to 1% and turns off without changing your color or mode (runs while SvetoPult is open).',
+                )}
+              </p>
+            </div>
           )}
         </div>
       )}
@@ -305,10 +471,10 @@ export function SchedulesView({
     () => (selectedTarget === 'all' ? strips : strips.filter((s) => s.id === selectedTarget)),
     [strips, selectedTarget],
   );
-  const hwSupported = targetStrips.some((s) => supportsHardwareSchedule(s.protocol));
+  const hwSupported = targetStrips.some((s) => getStripCapabilities(s).hardwareSchedule);
   const hwAllSupported =
-    targetStrips.length > 0 && targetStrips.every((s) => supportsHardwareSchedule(s.protocol));
-  const hwClockSupported = targetStrips.some((s) => supportsHardwareClock(s.protocol));
+    targetStrips.length > 0 && targetStrips.every((s) => getStripCapabilities(s).hardwareSchedule);
+  const hwClockSupported = targetStrips.some((s) => getStripCapabilities(s).hardwareClock);
 
   const fallbackBrightness = targetStrips[0]?.brightness ?? 50;
 
@@ -666,6 +832,38 @@ export function SchedulesView({
             </div>
           </div>
         )}
+      </section>
+      <section className="rounded-2xl border border-white/[0.08] bg-[#12151D] p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-sm font-semibold text-slate-200">
+            <Sunset className="w-4 h-4 text-sky-400" />
+            <span>{t('Плавный закат (сейчас)', 'Smooth sunset (now)')}</span>
+          </div>
+          <span className="text-[11px] text-slate-500">
+            {t('Убавляет только яркость, цвет не меняется', 'Dims brightness only, keeps your color')}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {[5, 10, 15, 20, 30].map((min) => (
+            <button
+              key={`sunset-${min}`}
+              type="button"
+              disabled={strips.length === 0 || Boolean(sleepTimer?.active)}
+              onClick={() =>
+                onStartSleepTimer(
+                  min,
+                  true,
+                  selectedTarget === 'all' ? [] : [selectedTarget],
+                  min * 60,
+                  true,
+                )
+              }
+              className="px-3 py-2 rounded-lg border border-white/[0.08] bg-[#0B0D12] text-xs font-medium text-slate-200 hover:border-sky-400/40 hover:text-white disabled:opacity-40 transition-colors tabular-nums"
+            >
+              {t(`${min} мин`, `${min}m`)}
+            </button>
+          ))}
+        </div>
       </section>
     </div>
   );
