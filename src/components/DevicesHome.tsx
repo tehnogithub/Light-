@@ -636,7 +636,7 @@ export const DevicesHome = memo(function DevicesHome({
                 )}
                 className="studio-slider studio-slider-sm flex-1"
                 style={{
-                  background: `linear-gradient(90deg, ${roomAnyOn ? '#F5B762' : '#94A3B8'} ${avgBrightness}%, var(--slider-track) ${avgBrightness}%)`,
+                  background: `linear-gradient(90deg, ${roomAnyOn ? 'var(--accent-warm)' : '#94A3B8'} ${avgBrightness}%, var(--slider-track) ${avgBrightness}%)`,
                 }}
               />
               <button
@@ -731,7 +731,7 @@ export const DevicesHome = memo(function DevicesHome({
                       )}
                       className="studio-slider studio-slider-sm flex-1"
                       style={{
-                        background: `linear-gradient(90deg, ${roomAnyOn ? '#F5B762' : '#94A3B8'} ${avgBrightness}%, var(--slider-track) ${avgBrightness}%)`,
+                        background: `linear-gradient(90deg, ${roomAnyOn ? 'var(--accent-warm)' : '#94A3B8'} ${avgBrightness}%, var(--slider-track) ${avgBrightness}%)`,
                       }}
                     />
                     <span className="w-9 text-right font-mono text-xs font-medium text-[var(--text-secondary)] tabular-nums shrink-0">
@@ -887,7 +887,7 @@ export const DevicesHome = memo(function DevicesHome({
                   )}
                   className="studio-slider studio-slider-sm flex-1"
                   style={{
-                    background: `linear-gradient(90deg, ${strip.power ? (isRainbow ? '#F5B762' : rgbCss(strip.color)) : '#94A3B8'} ${strip.brightness}%, var(--slider-track) ${strip.brightness}%)`,
+                    background: `linear-gradient(90deg, ${strip.power ? (isRainbow ? 'var(--accent-warm)' : rgbCss(strip.color)) : '#94A3B8'} ${strip.brightness}%, var(--slider-track) ${strip.brightness}%)`,
                   }}
                 />
                 <span className="w-9 text-right font-mono text-xs text-[var(--text-secondary)] tabular-nums shrink-0">

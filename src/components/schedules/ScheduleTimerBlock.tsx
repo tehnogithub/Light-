@@ -378,7 +378,7 @@ export function ScheduleTimerBlock({
       )}
 
       {pkt && (
-        <div className="px-5 sm:px-6 py-3 bg-slate-900/[0.03] dark:bg-[#0E1118] border-t border-slate-900/[0.06] dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <div className="px-5 sm:px-6 py-3 bg-[var(--bg-surface-inset)] border-t border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-2 text-[11px]">
           <span className="inline-flex items-center gap-1.5 text-slate-500">
             <Cpu className="w-3.5 h-3.5" />
             <span>{t('Команда памяти ленты (0x82):', 'Controller memory packet (0x82):')}</span>

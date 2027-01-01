@@ -1,6 +1,5 @@
 {
   "name": "СветоПульт — Единая панель Bluetooth LED",
   "description": "Веб-приложение для одновременного управления Bluetooth LED-лентами разных производителей (Lotus Lantern, Magic Lantern, ideal LED+) из одной панели через Web Bluetooth.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "requestFramePermissions": []
 }

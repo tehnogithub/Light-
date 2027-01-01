@@ -17,6 +17,55 @@ interface ColorWheelProps {
 const RING_INNER_RATIO = 0.68;
 const RING_MID_RATIO = 0.84;
 
+function srgbChannelToLinear(value: number): number {
+  const c = value / 255;
+  return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
+
+function getRelativeLuminance(rgb: RGB): number {
+  return (
+    0.2126 * srgbChannelToLinear(rgb.r) +
+    0.7152 * srgbChannelToLinear(rgb.g) +
+    0.0722 * srgbChannelToLinear(rgb.b)
+  );
+}
+
+/**
+ * Returns theme-aware icon colors for the Power icon sitting on
+ * `bg-[var(--text-primary)]` (#0F172A in light mode, #F1F5F9 in dark mode).
+ */
+function getPowerIconColors(rgb: RGB): { lightTheme: string; darkTheme: string } {
+  const lum = getRelativeLuminance(rgb);
+  const hsv = rgbToHsv(rgb);
+  const isNeutral = hsv.s < 0.16;
+
+  // Light theme button is dark (#0F172A, lum ~0.009) → icon needs lum >= 0.22
+  const lightTheme =
+    lum < 0.22
+      ? isNeutral
+        ? '#F8FAFC'
+        : rgbCss(hsvToRgb({ h: hsv.h, s: Math.min(hsv.s, 0.72), v: 0.94 }))
+      : rgbCss(rgb);
+
+  // Dark theme button is light (#F1F5F9, lum ~0.91) → icon needs lum <= 0.16
+  let darkTheme = rgbCss(rgb);
+  if (lum > 0.16) {
+    if (isNeutral) {
+      darkTheme = '#0F172A';
+    } else {
+      let scale = Math.pow(0.14 / Math.max(lum, 0.01), 1 / 2.2);
+      scale = clamp(scale, 0.18, 0.9);
+      darkTheme = rgbCss({
+        r: Math.round(rgb.r * scale),
+        g: Math.round(rgb.g * scale),
+        b: Math.round(rgb.b * scale),
+      });
+    }
+  }
+
+  return { lightTheme, darkTheme };
+}
+
 export const ColorWheel = memo(function ColorWheel({
   color,
   brightness,
@@ -147,6 +196,10 @@ export const ColorWheel = memo(function ColorWheel({
   const ticks = useMemo(() => Array.from({ length: 36 }, (_, i) => i * 10), []);
   const hexValue = rgbToHex(color);
   const ringOpacity = power ? 0.55 + (brightness / 100) * 0.45 : 0.35;
+  const powerIconColors = useMemo(
+    () => getPowerIconColors({ r: colorR, g: colorG, b: colorB }),
+    [colorR, colorG, colorB],
+  );
 
   return (
     <div
@@ -245,15 +298,18 @@ export const ColorWheel = memo(function ColorWheel({
             }`}
             style={
               power
-                ? {
+                ? ({
                     boxShadow: `0 0 22px ${rgbCss(color, 0.5)}`,
-                  }
+                    '--pw-light': powerIconColors.lightTheme,
+                    '--pw-dark': powerIconColors.darkTheme,
+                  } as React.CSSProperties)
                 : undefined
             }
           >
             <Power
-              className="w-5 h-5"
-              style={power ? { color: rgbCss(color) } : undefined}
+              className={`w-5 h-5 ${
+                power ? 'text-[var(--pw-light)] dark:text-[var(--pw-dark)]' : ''
+              }`}
             />
           </button>
         ) : (

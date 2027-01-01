@@ -392,6 +392,52 @@ export function ControlView({
         </div>
       )}
 
+      {/* Always-available brightness slider on mobile (above segmented tabs) */}
+      <div className="lg:hidden rounded-2xl sh-card p-4 space-y-3">
+        <div className="flex items-center justify-between text-sm">
+          <label htmlFor="brightness-range-mobile" className="inline-flex items-center gap-2 font-semibold text-[var(--text-primary)]">
+            <Sun className="w-4 h-4 text-[var(--text-secondary)]" />
+            <span>{t('Интенсивность (яркость)', 'Color intensity')}</span>
+          </label>
+          <span className="font-mono text-sm font-semibold tabular-nums text-[var(--text-primary)]">
+            {activeBrightness}%
+          </span>
+        </div>
+        <input
+          id="brightness-range-mobile"
+          type="range"
+          min={1}
+          max={100}
+          value={activeBrightness}
+          disabled={disabled}
+          onChange={(e) => onBrightnessChange(Number(e.target.value))}
+          className="studio-slider w-full disabled:opacity-40"
+          style={{
+            background: `linear-gradient(90deg, ${rgbCss(activeColor, 0.35)} 0%, ${rgbCss(activeColor)} ${activeBrightness}%, var(--slider-track) ${activeBrightness}%)`,
+          }}
+        />
+        <div className="grid grid-cols-4 gap-2">
+          {BRIGHTNESS_PRESETS.map((val) => {
+            const isActive = Math.abs(activeBrightness - val) <= 1;
+            return (
+              <button
+                key={val}
+                type="button"
+                disabled={disabled}
+                onClick={() => onBrightnessChange(val)}
+                className={`min-h-[40px] py-2 rounded-xl text-xs font-mono tabular-nums border transition-colors disabled:opacity-40 ${
+                  isActive
+                    ? 'bg-amber-500 border-amber-500 text-slate-950 dark:bg-amber-400 dark:border-amber-400 font-semibold'
+                    : 'sh-inset text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {val}%
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Mobile segmented tabs to cut vertical scrolling */}
       <div
         role="tablist"
@@ -443,8 +489,8 @@ export function ControlView({
 
         <div className={`lg:col-span-6 flex flex-col gap-6 ${mobileSection !== 'color' ? 'flex' : 'hidden lg:flex'}`}>
           <div className="rounded-3xl sh-card p-5 sm:p-6 space-y-6">
-            {/* Brightness & intensity (visible in Effects on mobile + always on desktop) */}
-            <div className={`space-y-3 ${mobileSection === 'settings' ? 'hidden lg:block' : 'block'}`}>
+            {/* Brightness & intensity (desktop only here; mobile shows it above the tabs) */}
+            <div className="hidden lg:block space-y-3">
               <div className="flex items-center justify-between text-sm">
                 <label htmlFor="brightness-range" className="inline-flex items-center gap-2 font-semibold text-[var(--text-primary)]">
                   <Sun className="w-4 h-4 text-[var(--text-secondary)]" />
@@ -491,7 +537,7 @@ export function ControlView({
 
             {/* Effects & speed (visible in Effects on mobile + always on desktop) */}
             <div className={`space-y-6 ${mobileSection === 'settings' ? 'hidden lg:block' : 'block'}`}>
-              <div className="space-y-3 pt-4 border-t border-[var(--border-hairline)] lg:border-t">
+              <div className="space-y-3 pt-0 border-t-0 lg:pt-4 lg:border-t lg:border-[var(--border-hairline)]">
                 <div className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
                   <Sparkles className="w-4 h-4 text-[var(--text-secondary)]" />
                   <span>{t('Режимы свечения', 'Effects')}</span>
@@ -592,7 +638,7 @@ export function ControlView({
             </div>
 
             {/* Settings block (fade duration) — visible in Settings on mobile + always on desktop */}
-            <div className={`space-y-3 pt-4 border-t border-[var(--border-hairline)] lg:border-t ${mobileSection === 'effects' ? 'hidden lg:block' : 'block'}`}>
+            <div className={`space-y-3 pt-0 border-t-0 lg:pt-4 lg:border-t lg:border-[var(--border-hairline)] ${mobileSection === 'effects' ? 'hidden lg:block' : 'block'}`}>
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="text-[var(--text-secondary)]">{t('Плавность смены цвета', 'Color fade duration')}</span>
                 <div className="inline-flex rounded-xl sh-inset p-0.5 font-mono text-[11px]">

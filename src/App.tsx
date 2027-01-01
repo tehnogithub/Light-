@@ -2122,7 +2122,7 @@ export default function App() {
         }}
       />
 
-      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 pt-5 pb-24 sm:pt-7 md:pb-8">
+      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 pt-5 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:pt-7 md:pb-8">
         {notice && (
           <div
             role="status"

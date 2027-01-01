@@ -168,7 +168,7 @@ function SceneEffectPreview({ scene }: { scene: LedScene }) {
   }
 
   return (
-    <div className="relative h-20 w-full rounded-2xl overflow-hidden bg-slate-900/[0.08] dark:bg-[#090C12] border border-black/[0.06] dark:border-white/[0.06]">
+    <div className="relative h-20 w-full rounded-2xl overflow-hidden bg-[var(--bg-surface-inset)] border border-black/[0.06] dark:border-white/[0.06]">
       <div
         aria-hidden="true"
         className={`absolute inset-y-0 left-0 h-full will-change-transform ${animClass}`}
