@@ -147,9 +147,9 @@ export function SchedulesView({
           <button
             type="button"
             onClick={() => setSelectedTarget('all')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap ${
+            className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70 ${
               selectedTarget === 'all'
-                ? 'bg-slate-900 border-slate-900 text-white dark:bg-slate-100 dark:border-slate-100 dark:text-[var(--bg-canvas)]'
+                ? 'bg-[var(--text-primary)] border-[var(--text-primary)] text-[var(--bg-canvas)]'
                 : 'sh-card text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
@@ -160,9 +160,9 @@ export function SchedulesView({
               key={strip.id}
               type="button"
               onClick={() => setSelectedTarget(strip.id)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap ${
+              className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-medium border transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70 ${
                 selectedTarget === strip.id
-                  ? 'bg-slate-900 border-slate-900 text-white dark:bg-slate-100 dark:border-slate-100 dark:text-[var(--bg-canvas)]'
+                  ? 'bg-[var(--text-primary)] border-[var(--text-primary)] text-[var(--bg-canvas)]'
                   : 'sh-card text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >

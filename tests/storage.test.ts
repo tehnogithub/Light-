@@ -120,3 +120,38 @@ test('keepAliveActive defaults to true and persists false', () => {
   saveKeepAliveActive(true);
   assert.equal(loadKeepAliveActive(), true);
 });
+
+test('loadInitialSchedules preserves valid lastTriggeredKey across reload', () => {
+  mem.clear();
+  mem.set('svetopult_sched_keep_state_v1', '1');
+  mem.set(
+    STORAGE_SCHEDULES_KEY,
+    JSON.stringify([
+      {
+        id: 'slot-on-all',
+        name: 'Evening',
+        time: '19:00',
+        days: [1, 2, 3, 4, 5],
+        action: 'on',
+        enabled: true,
+        targetIds: [],
+        lastTriggeredKey: '2027-0-2 19:00',
+      },
+      {
+        id: 'slot-off-all',
+        name: 'Night',
+        time: '23:30',
+        days: [1, 2, 3, 4, 5],
+        action: 'off',
+        enabled: true,
+        targetIds: [],
+        lastTriggeredKey: 'bad-format',
+      },
+    ]),
+  );
+  const loaded = loadInitialSchedules();
+  assert.equal(loaded.length, 2);
+  assert.equal(loaded[0].lastTriggeredKey, '2027-0-2 19:00');
+  assert.equal(loaded[1].lastTriggeredKey, undefined);
+});
+

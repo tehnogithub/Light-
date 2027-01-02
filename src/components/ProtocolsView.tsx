@@ -3,6 +3,11 @@ import { Download, RefreshCw, Send, Trash2, Lock, Unlock, Upload } from 'lucide-
 import type { LedStrip, PacketLogEntry } from '../types';
 import { ALL_PROTOCOL_IDS, PROTOCOL_SPECS, hexToBytes } from '../protocols/encoders';
 import { PROTOCOL_SUMMARY, localizeDefaultText, useLanguage } from '../i18n';
+import {
+  applyPendingSwUpdate,
+  hasPendingSwUpdater,
+  reopenPendingSwUpdate,
+} from '../utils/swUpdate';
 
 declare const __APP_VERSION__: string;
 
@@ -28,7 +33,9 @@ export function ProtocolsView({
   const [rawHex, setRawHex] = useState('7E 00 05 03 FF 40 00 00 EF');
   const [hexError, setHexError] = useState<string | null>(null);
   const [updateStatus, setUpdateStatus] = useState<string | null>(null);
+  const [updateReady, setUpdateReady] = useState<boolean>(() => hasPendingSwUpdater());
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [applyingUpdate, setApplyingUpdate] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const appVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'dev';
@@ -37,6 +44,14 @@ export function ProtocolsView({
     setCheckingUpdate(true);
     setUpdateStatus(null);
     try {
+      if (hasPendingSwUpdater()) {
+        reopenPendingSwUpdate();
+        setUpdateReady(true);
+        setUpdateStatus(
+          t('Доступно новое обновление — нажмите «Обновить сейчас».', 'Update ready — tap "Update now" to apply.'),
+        );
+        return;
+      }
       if (!('serviceWorker' in navigator)) {
         setUpdateStatus(
           t('Сервис-воркер недоступен — обновите страницу вручную.', 'Service worker unavailable — reload manually.'),
@@ -49,16 +64,45 @@ export function ProtocolsView({
         return;
       }
       await Promise.all(regs.map((r) => r.update()));
-      const hasWaiting = regs.some((r) => Boolean(r.waiting || r.installing));
-      setUpdateStatus(
-        hasWaiting
-          ? t('Найдено обновление — перезагрузите страницу.', 'Update found — reload the page to apply.')
-          : t('Обновлений нет. Версия актуальна.', 'No updates available. You are up to date.'),
-      );
+      const hasWaiting = regs.some((r) => Boolean(r.waiting)) || hasPendingSwUpdater();
+      const isInstalling = regs.some((r) => Boolean(r.installing));
+      if (hasWaiting) {
+        reopenPendingSwUpdate();
+        setUpdateReady(true);
+        setUpdateStatus(
+          t('Найдено обновление — нажмите «Обновить сейчас».', 'Update found — tap "Update now" to apply.'),
+        );
+      } else if (isInstalling) {
+        setUpdateReady(false);
+        setUpdateStatus(
+          t('Обновление загружается в фоне — скоро появится кнопка установки.', 'Update is downloading in the background.'),
+        );
+      } else {
+        setUpdateReady(false);
+        setUpdateStatus(t('Обновлений нет. Версия актуальна.', 'No updates available. You are up to date.'));
+      }
     } catch {
       setUpdateStatus(t('Не удалось проверить обновление оффлайн.', 'Could not check for updates offline.'));
     } finally {
       setCheckingUpdate(false);
+    }
+  };
+
+  const handleApplyUpdate = async () => {
+    setApplyingUpdate(true);
+    setUpdateStatus(null);
+    try {
+      const applied = await applyPendingSwUpdate();
+      if (!applied) {
+        window.location.reload();
+      }
+    } catch {
+      setUpdateReady(true);
+      setUpdateStatus(
+        t('Не удалось применить обновление. Попробуйте ещё раз.', 'Could not apply update. Please try again.'),
+      );
+    } finally {
+      setApplyingUpdate(false);
     }
   };
 
@@ -82,6 +126,8 @@ export function ProtocolsView({
   };
 
   const resolvedTargetId = strips.some((s) => s.id === targetStripId) ? targetStripId : (strips[0]?.id ?? '');
+  const selectedStrip = strips.find((s) => s.id === resolvedTargetId);
+  const isWifiTarget = selectedStrip?.connectionType === 'wifi';
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -97,6 +143,15 @@ export function ProtocolsView({
     }
     if (!resolvedTargetId) {
       setHexError(t('Нет доступной ленты для отправки команды.', 'No strip available to send the command.'));
+      return;
+    }
+    if (isWifiTarget) {
+      setHexError(
+        t(
+          'WLED использует Wi-Fi JSON API — ручные HEX-команды доступны только для Bluetooth-контроллеров.',
+          'WLED uses Wi-Fi JSON API — raw HEX commands are available for Bluetooth controllers only.',
+        ),
+      );
       return;
     }
     setHexError(null);
@@ -152,7 +207,7 @@ export function ProtocolsView({
             <button
               type="button"
               onClick={onExportBackup}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-900 text-white dark:bg-white/[0.1] dark:text-slate-100 hover:opacity-90 transition-opacity whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold bg-slate-900 text-white dark:bg-slate-100 dark:text-[var(--bg-canvas)] hover:opacity-90 transition-opacity whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70"
             >
               <Download className="w-3.5 h-3.5" />
               <span>{t('Скачать JSON', 'Export JSON')}</span>
@@ -160,7 +215,7 @@ export function ProtocolsView({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium sh-inset text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-xl text-xs font-medium sh-inset text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70"
             >
               <Upload className="w-3.5 h-3.5" />
               <span>{t('Загрузить', 'Import')}</span>
@@ -255,8 +310,11 @@ export function ProtocolsView({
             <span className="text-xs font-medium text-slate-600 dark:text-slate-400">{t('Целевая лента', 'Target strip')}</span>
             <select
               value={resolvedTargetId}
-              onChange={(e) => setTargetStripId(e.target.value)}
-              className="w-full rounded-xl sh-inset px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-slate-900/30 dark:focus:border-white/30 focus:outline-none"
+              onChange={(e) => {
+                setTargetStripId(e.target.value);
+                if (hexError) setHexError(null);
+              }}
+              className="w-full min-h-[42px] rounded-xl sh-inset px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
             >
               {strips.length === 0 ? (
                 <option value="">{t('Нет лент', 'No strips')}</option>
@@ -275,8 +333,11 @@ export function ProtocolsView({
             <input
               type="text"
               value={rawHex}
-              onChange={(e) => setRawHex(e.target.value)}
-              className="w-full rounded-xl sh-inset px-3 py-2 font-mono text-xs text-slate-900 dark:text-slate-100 focus:border-slate-900/30 dark:focus:border-white/30 focus:outline-none"
+              onChange={(e) => {
+                setRawHex(e.target.value);
+                if (hexError) setHexError(null);
+              }}
+              className="w-full min-h-[42px] rounded-xl sh-inset px-3 py-2 font-mono text-xs text-slate-900 dark:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
             />
           </label>
 
@@ -284,32 +345,40 @@ export function ProtocolsView({
             <button
               type="button"
               onClick={() => setRawHex('7E 00 04 F0 00 01 FF 00 EF')}
-              className="px-2.5 py-1.5 rounded-lg sh-inset text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors font-mono"
+              className="min-h-[36px] px-3 py-1.5 rounded-xl sh-inset text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
             >
               Lotus ON
             </button>
             <button
               type="button"
               onClick={() => setRawHex('7E 07 05 03 00 B8 FF 10 EF')}
-              className="px-2.5 py-1.5 rounded-lg sh-inset text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors font-mono"
+              className="min-h-[36px] px-3 py-1.5 rounded-xl sh-inset text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
             >
               {t('Magic Голубой', 'Magic Cyan')}
             </button>
             <button
               type="button"
               onClick={() => setRawHex('56 FF 55 00 00 F0 AA')}
-              className="px-2.5 py-1.5 rounded-lg sh-inset text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors font-mono"
+              className="min-h-[36px] px-3 py-1.5 rounded-xl sh-inset text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
             >
               {t('Triones Янтарь', 'Triones Amber')}
             </button>
           </div>
 
+          {isWifiTarget && (
+            <p className="text-xs leading-relaxed text-amber-700 dark:text-amber-300 rounded-xl bg-amber-500/10 border border-amber-500/25 px-3 py-2">
+              {t(
+                'WLED использует Wi-Fi JSON API, ручной HEX доступен только для Bluetooth-контроллеров.',
+                'WLED uses the Wi-Fi JSON API; raw HEX is available for Bluetooth controllers only.',
+              )}
+            </p>
+          )}
           {hexError && <p className="text-xs text-rose-600 dark:text-rose-400">{hexError}</p>}
 
           <button
             type="submit"
-            disabled={!resolvedTargetId}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-[var(--bg-canvas)] dark:hover:bg-white disabled:opacity-40 transition-colors"
+            disabled={!resolvedTargetId || isWifiTarget}
+            className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-[var(--bg-canvas)] dark:hover:bg-white disabled:opacity-40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70"
           >
             <Send className="w-4 h-4" />
             <span>{t('Отправить байты', 'Send bytes')}</span>
@@ -422,20 +491,31 @@ export function ProtocolsView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {updateReady && (
+            <button
+              type="button"
+              disabled={applyingUpdate || checkingUpdate}
+              onClick={() => void handleApplyUpdate()}
+              className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${applyingUpdate ? 'animate-spin' : ''}`} />
+              <span>{t('Обновить сейчас', 'Update now')}</span>
+            </button>
+          )}
           <button
             type="button"
-            disabled={checkingUpdate}
+            disabled={checkingUpdate || applyingUpdate}
             onClick={() => void handleCheckUpdate()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium sh-inset text-slate-800 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white disabled:opacity-50 transition-colors"
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-xl text-xs font-medium sh-inset text-slate-800 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
             <span>{t('Проверить обновление', 'Check update')}</span>
           </button>
           <button
             type="button"
-            disabled={checkingUpdate}
+            disabled={checkingUpdate || applyingUpdate}
             onClick={() => void handleResetCacheAndReload()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-900 text-white dark:bg-white/[0.1] dark:text-slate-100 hover:opacity-90 disabled:opacity-50 transition-opacity"
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold bg-slate-900 text-white dark:bg-slate-100 dark:text-[var(--bg-canvas)] hover:opacity-90 disabled:opacity-50 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70"
           >
             <span>{t('Сбросить кэш и обновить', 'Reset cache & reload')}</span>
           </button>

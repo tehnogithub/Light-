@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-const { sanitizeQrPayload, sanitizeScene, sanitizeSchedule, sanitizeRgb } = await import(
-  '../src/utils/backup.ts'
-);
+const {
+  buildBackupPayload,
+  sanitizeQrPayload,
+  sanitizeScene,
+  sanitizeSchedule,
+  sanitizeRgb,
+} = await import('../src/utils/backup.ts');
 
 test('sanitizeQrPayload rejects wrong version, arrays, and non-objects', () => {
   assert.equal(sanitizeQrPayload(null), null);
@@ -106,3 +110,89 @@ test('gzip helpers round-trip small payloads and reject oversized decompressed s
   assert.equal(await decompressGzip(new Uint8Array([1, 2, 3, 4])), null);
 });
 
+test('sanitizeSchedule preserves valid lastTriggeredKey only when requested', () => {
+  const raw = {
+    id: 'sc-1',
+    name: 'Morning',
+    time: '07:30',
+    days: [1, 2, 3],
+    action: 'on',
+    targetIds: [],
+    enabled: true,
+    lastTriggeredKey: '2027-0-2 07:30',
+  };
+  const imported = sanitizeSchedule(raw);
+  assert.ok(imported);
+  assert.equal(imported.lastTriggeredKey, undefined);
+
+  const persisted = sanitizeSchedule(raw, { preserveLastTriggered: true });
+  assert.ok(persisted);
+  assert.equal(persisted.lastTriggeredKey, '2027-0-2 07:30');
+
+  const malformed = sanitizeSchedule(
+    { ...raw, lastTriggeredKey: 'invalid-key' },
+    { preserveLastTriggered: true },
+  );
+  assert.ok(malformed);
+  assert.equal(malformed.lastTriggeredKey, undefined);
+});
+
+test('buildBackupPayload outputs v4 with gradients, transition, playlist, and preferences', () => {
+  const payload = buildBackupPayload({
+    lang: 'ru',
+    activeBrightness: 80,
+    activeSpeed: 45,
+    activeRainbowDirection: 'ltr',
+    activeRainbowMultCode: 9,
+    activeIdealMultMode: 'short',
+    activeMagicSubtype: 3,
+    activeMagicEffectCode: 0x8a,
+    strips: [],
+    scenes: [],
+    pinnedSceneIds: ['rainbow-wave-preset'],
+    schedules: [],
+    favoriteColors: [],
+    effectBookmarks: [],
+    customGradients: [
+      {
+        id: 'grad-preset',
+        name: 'Preset',
+        colors: [
+          { r: 255, g: 0, b: 0 },
+          { r: 0, g: 0, b: 255 },
+        ],
+        isPreset: true,
+      },
+      {
+        id: 'grad-custom',
+        name: 'Custom',
+        colors: [
+          { r: 10, g: 20, b: 30 },
+          { r: 200, g: 100, b: 50 },
+        ],
+        isPreset: false,
+      },
+    ],
+    smoothTransitionMs: 650,
+    playlistSceneIds: ['sc-a', 'sc-b'],
+    preferences: {
+      autoOpenLast: false,
+      compactMode: true,
+      hapticsEnabled: false,
+      keepAliveActive: true,
+    },
+  });
+
+  assert.equal(payload.version, 4);
+  assert.deepEqual(payload.pinnedSceneIds, ['rainbow-wave-preset']);
+  assert.equal(payload.customGradients?.length, 1);
+  assert.equal(payload.customGradients?.[0].id, 'grad-custom');
+  assert.equal(payload.smoothTransitionMs, 650);
+  assert.deepEqual(payload.playlistSceneIds, ['sc-a', 'sc-b']);
+  assert.deepEqual(payload.preferences, {
+    autoOpenLast: false,
+    compactMode: true,
+    hapticsEnabled: false,
+    keepAliveActive: true,
+  });
+});

@@ -91,8 +91,9 @@ function buildGradientCss(colors: RGB[]): string {
 /**
  * Pure-CSS, GPU-composited animated preview banner for every scene/effect card.
  */
-function SceneEffectPreview({ scene }: { scene: LedScene }) {
+function SceneEffectPreview({ scene, lang }: { scene: LedScene; lang: 'ru' | 'en' }) {
   const { effect, color, speed, brightness, id } = scene;
+  const effectLabel = lang === 'en' ? EFFECT_LABELS[effect].en : EFFECT_LABELS[effect].ru;
   const duration = Math.max(1.6, 5.5 - (speed / 100) * 3.6);
   const alpha = Math.max(0.45, Math.min(1, 0.35 + (brightness / 100) * 0.65));
 
@@ -183,11 +184,11 @@ function SceneEffectPreview({ scene }: { scene: LedScene }) {
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/55 via-black/15 to-transparent"
       />
-      <div className="relative z-10 h-full p-3 flex items-end justify-between text-[11px] font-medium text-white/95">
+      <div className="relative z-10 h-full p-3 flex items-end justify-between gap-2 text-[11px] font-medium text-white/95">
         <span className="truncate drop-shadow-sm">
-          {scene.isPreset ? '' : ''}
+          {effectLabel}
         </span>
-        <span className="font-mono tabular-nums px-2 py-0.5 rounded-lg bg-black/35 backdrop-blur-sm">
+        <span className="font-mono tabular-nums px-2 py-0.5 rounded-lg bg-black/40 backdrop-blur-sm shrink-0">
           {brightness}%
         </span>
       </div>
@@ -552,9 +553,9 @@ export function ScenesView({
                     <button
                       type="button"
                       onClick={() => onApplyScene(sc)}
-                      className="block w-full text-left active:scale-[0.99] transition-transform focus-visible:outline-none"
+                      className="block w-full text-left rounded-2xl active:scale-[0.99] transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)]"
                     >
-                      <SceneEffectPreview scene={sc} />
+                      <SceneEffectPreview scene={sc} lang={lang} />
                     </button>
 
                     <div className="px-1 space-y-1">
@@ -565,17 +566,16 @@ export function ScenesView({
                         {desc}
                       </p>
                       <div className="text-[11px] text-slate-500 pt-0.5">
-                        {lang === 'en' ? EFFECT_LABELS[sc.effect].en : EFFECT_LABELS[sc.effect].ru}
-                        {sc.effect !== 'static' ? ` · ${t('скорость', 'speed')} ${sc.speed}%` : ''}
+                        {sc.effect !== 'static' ? `${t('Скорость', 'Speed')} ${sc.speed}%` : t('Статический цвет', 'Static color')}
                       </div>
                     </div>
                   </div>
 
-                  <div className="px-1 pt-2 border-t border-slate-900/[0.06] dark:border-white/[0.06] flex items-center justify-between gap-2">
+                  <div className="px-1 pt-2.5 border-t border-slate-900/[0.06] dark:border-white/[0.06] flex items-center justify-between gap-2">
                     <button
                       type="button"
                       onClick={() => onApplyScene(sc)}
-                      className="inline-flex items-center gap-1.5 min-h-[34px] px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-[var(--bg-canvas)] dark:hover:bg-white transition-colors"
+                      className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-[var(--bg-canvas)] dark:hover:bg-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70"
                     >
                       <Play className="w-3.5 h-3.5 fill-current" />
                       {t('Включить', 'Apply')}
@@ -586,13 +586,13 @@ export function ScenesView({
                         type="button"
                         onClick={() => onTogglePinScene(sc.id)}
                         title={isPinned ? t('Открепить', 'Unpin') : t('Закрепить', 'Pin')}
-                        className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70 ${
                           isPinned
                             ? 'text-amber-600 dark:text-amber-300 bg-amber-500/15'
                             : 'text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06]'
                         }`}
                       >
-                        <Pin className="w-3.5 h-3.5" />
+                        <Pin className="w-4 h-4" />
                       </button>
                       <button
                         type="button"
@@ -602,22 +602,22 @@ export function ScenesView({
                             ? t('Убрать из плейлиста', 'Remove from playlist')
                             : t('Добавить в плейлист', 'Add to playlist')
                         }
-                        className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors ${
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70 ${
                           inPlaylist
-                            ? 'text-sky-600 dark:text-sky-300 bg-sky-500/15'
+                            ? 'text-amber-600 dark:text-amber-300 bg-amber-500/15'
                             : 'text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06]'
                         }`}
                       >
-                        <ListMusic className="w-3.5 h-3.5" />
+                        <ListMusic className="w-4 h-4" />
                       </button>
                       {sc.isPreset ? (
                         <button
                           type="button"
                           onClick={() => openDuplicateSceneEditor(sc)}
                           title={t('Скопировать и изменить', 'Duplicate & edit')}
-                          className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06]"
+                          className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70"
                         >
-                          <Copy className="w-3.5 h-3.5" />
+                          <Copy className="w-4 h-4" />
                         </button>
                       ) : (
                         <>
@@ -625,17 +625,17 @@ export function ScenesView({
                             type="button"
                             onClick={() => openEditSceneEditor(sc)}
                             title={t('Редактировать', 'Edit')}
-                            className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06]"
+                            className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70"
                           >
-                            <Pencil className="w-3.5 h-3.5" />
+                            <Pencil className="w-4 h-4" />
                           </button>
                           <button
                             type="button"
                             onClick={() => onDeleteScene(sc.id)}
                             title={t('Удалить', 'Delete')}
-                            className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-600 dark:hover:text-rose-300 hover:bg-rose-500/10"
+                            className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-rose-600 dark:hover:text-rose-300 hover:bg-rose-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/70"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="w-4 h-4" />
                           </button>
                         </>
                       )}
@@ -813,7 +813,7 @@ export function ScenesView({
                       onClick={() =>
                         isPlaying ? onStopGradient() : onPlayGradient(preset)
                       }
-                      className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
+                      className={`inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70 ${
                         isPlaying
                           ? 'bg-rose-500/15 text-rose-700 dark:text-rose-100 border border-rose-500/35 hover:bg-rose-500/25'
                           : 'bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-[var(--bg-canvas)] dark:hover:bg-white'
@@ -838,17 +838,17 @@ export function ScenesView({
                           type="button"
                           onClick={() => openEditPaletteEditor(preset)}
                           title={t('Редактировать', 'Edit')}
-                          className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06]"
+                          className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70"
                         >
-                          <Pencil className="w-3.5 h-3.5" />
+                          <Pencil className="w-4 h-4" />
                         </button>
                         <button
                           type="button"
                           onClick={() => onDeleteGradient(preset.id)}
                           title={t('Удалить', 'Delete')}
-                          className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-600 dark:hover:text-rose-300 hover:bg-rose-500/10"
+                          className="w-9 h-9 rounded-xl flex items-center justify-center text-slate-400 hover:text-rose-600 dark:hover:text-rose-300 hover:bg-rose-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/70"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
                     )}

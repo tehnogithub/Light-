@@ -502,6 +502,17 @@ export function useAutomation({
         prevExisting.time !== item.time ||
         prevExisting.days.join(',') !== item.days.join(',');
 
+      const prevSmooth = Math.max(0, Math.round(prevExisting?.smoothDurationMin ?? 0)) > 0;
+      const nextSmooth = Math.max(0, Math.round(item.smoothDurationMin ?? 0)) > 0;
+      const hwChanged =
+        !prevExisting ||
+        prevExisting.time !== item.time ||
+        prevExisting.days.join(',') !== item.days.join(',') ||
+        prevExisting.action !== item.action ||
+        prevExisting.enabled !== item.enabled ||
+        prevExisting.targetIds.join(',') !== item.targetIds.join(',') ||
+        prevSmooth !== nextSmooth;
+
       if (timingChanged) {
         const prefix = `${item.id}@`;
         for (const key of Array.from(triggeredKeysRef.current)) {
@@ -516,7 +527,10 @@ export function useAutomation({
         next[idx] = timingChanged ? { ...item, lastTriggeredKey: undefined } : item;
         return next;
       });
-      void handlePushScheduleToHardware(item);
+      // Avoid flooding BLE controllers with RTC clock + alarm writes while dragging brightness sliders
+      if (hwChanged) {
+        void handlePushScheduleToHardware(item);
+      }
     },
     [handlePushScheduleToHardware, setSchedules],
   );

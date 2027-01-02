@@ -85,3 +85,23 @@ export function computeSunsetBrightness(progress: number, startBrightness: numbe
   const safeStart = clamp(Math.round(startBrightness), 1, 100);
   return clamp(Math.round(safeStart - (safeStart - 1) * p), 1, safeStart);
 }
+
+/**
+ * Computes a safe minimum send interval per transport and effect speed so slow effects
+ * stay quiet on radio links while fast effects remain silky smooth without flooding hardware.
+ */
+export function getEffectMinIntervalMs(
+  connectionType: 'ble' | 'wifi' | 'virtual',
+  speed: number,
+): number {
+  const safeSpeed = clamp(speed, 1, 100);
+  const factor = (100 - safeSpeed) / 99; // 1.0 at speed 1, 0.0 at speed 100
+  if (connectionType === 'virtual') {
+    return Math.round(55 + factor * 95); // 55ms..150ms UI preview
+  }
+  if (connectionType === 'wifi') {
+    return Math.round(140 + factor * 120); // 140ms..260ms for ESP32 WLED
+  }
+  return Math.round(115 + factor * 125); // 115ms..240ms for BLE GATT
+}
+

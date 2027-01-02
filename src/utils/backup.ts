@@ -139,7 +139,12 @@ export function sanitizeGradient(raw: unknown): CustomGradientPreset | null {
   };
 }
 
-export function sanitizeSchedule(raw: unknown): ScheduleItem | null {
+const TRIGGER_KEY_RE = /^\d{4}-\d{1,2}-\d{1,2} \d{2}:\d{2}$/;
+
+export function sanitizeSchedule(
+  raw: unknown,
+  options?: { preserveLastTriggered?: boolean },
+): ScheduleItem | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
   if (!isNonEmptyString(obj.id, 100) || !isNonEmptyString(obj.name, 100)) return null;
@@ -180,6 +185,13 @@ export function sanitizeSchedule(raw: unknown): ScheduleItem | null {
   if (typeof obj.sunriseWarm === 'boolean') {
     item.sunriseWarm = obj.sunriseWarm;
   }
+  if (
+    options?.preserveLastTriggered &&
+    typeof obj.lastTriggeredKey === 'string' &&
+    TRIGGER_KEY_RE.test(obj.lastTriggeredKey)
+  ) {
+    item.lastTriggeredKey = obj.lastTriggeredKey;
+  }
   return item;
 }
 
@@ -212,7 +224,10 @@ export function sanitizeQrPayload(raw: unknown): ValidatedQrSyncPayload | null {
     result.g = obj.g.map(sanitizeGradient).filter((x): x is CustomGradientPreset => x !== null).slice(0, 40);
   }
   if (Array.isArray(obj.sc)) {
-    result.sc = obj.sc.map(sanitizeSchedule).filter((x): x is ScheduleItem => x !== null).slice(0, 40);
+    result.sc = obj.sc
+      .map((item) => sanitizeSchedule(item))
+      .filter((x): x is ScheduleItem => x !== null)
+      .slice(0, 40);
   }
 
   return result;
@@ -236,6 +251,13 @@ export function downloadJsonFile(payload: unknown, filename: string): void {
   URL.revokeObjectURL(url);
 }
 
+export interface BackupPreferences {
+  autoOpenLast?: boolean;
+  compactMode?: boolean;
+  hapticsEnabled?: boolean;
+  keepAliveActive?: boolean;
+}
+
 export interface BackupPayloadInput {
   lang: string;
   activeBrightness: number;
@@ -251,11 +273,15 @@ export interface BackupPayloadInput {
   schedules: ScheduleItem[];
   favoriteColors: RGB[];
   effectBookmarks: EffectBookmark[];
+  customGradients?: CustomGradientPreset[];
+  smoothTransitionMs?: number;
+  playlistSceneIds?: string[];
+  preferences?: BackupPreferences;
 }
 
 export function buildBackupPayload(input: BackupPayloadInput) {
   return {
-    version: 3,
+    version: 4,
     exportedAt: new Date().toISOString(),
     rainbowWavePreset: {
       name: input.lang === 'en' ? 'Rainbow Wave' : 'Волна радуги',
@@ -277,6 +303,14 @@ export function buildBackupPayload(input: BackupPayloadInput) {
     schedules: input.schedules,
     favoriteColors: input.favoriteColors,
     effectBookmarks: input.effectBookmarks,
+    ...(input.customGradients
+      ? { customGradients: input.customGradients.filter((g) => !g.isPreset) }
+      : {}),
+    ...(typeof input.smoothTransitionMs === 'number'
+      ? { smoothTransitionMs: input.smoothTransitionMs }
+      : {}),
+    ...(input.playlistSceneIds ? { playlistSceneIds: input.playlistSceneIds } : {}),
+    ...(input.preferences ? { preferences: input.preferences } : {}),
   };
 }
 

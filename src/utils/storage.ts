@@ -227,17 +227,19 @@ export function loadInitialSchedules(): ScheduleItem[] {
             const obj = item as Record<string, unknown>;
             if (typeof obj.id === 'string' && obj.id.startsWith('slot-on-') && obj.action === 'on') {
               const { brightness: _b, color: _c, effect: _e, ...rest } = obj;
-              return sanitizeSchedule(rest);
+              return sanitizeSchedule(rest, { preserveLastTriggered: true });
             }
           }
-          return sanitizeSchedule(item);
+          return sanitizeSchedule(item, { preserveLastTriggered: true });
         })
         .filter((item): item is ScheduleItem => item !== null);
       localStorage.setItem(migratedKey, '1');
       localStorage.setItem(STORAGE_SCHEDULES_KEY, JSON.stringify(migrated));
       return migrated;
     }
-    return parsed.map(sanitizeSchedule).filter((item): item is ScheduleItem => item !== null);
+    return parsed
+      .map((item) => sanitizeSchedule(item, { preserveLastTriggered: true }))
+      .filter((item): item is ScheduleItem => item !== null);
   } catch {
     return [];
   }

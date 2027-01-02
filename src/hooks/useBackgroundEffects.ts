@@ -20,6 +20,7 @@ import {
   advanceGradientPhase,
   advanceHue,
   computeSunriseFrame,
+  getEffectMinIntervalMs,
   hasMeaningfulRgbDelta,
   isSameRgb,
 } from '../utils/effectMath';
@@ -48,20 +49,23 @@ export function useSpectrumFlow({
 }) {
   const hueRef = useRef<Map<string, number>>(new Map());
   const lastRgbRef = useRef<Map<string, RGB>>(new Map());
+  const lastSentAtRef = useRef<Map<string, number>>(new Map());
 
   const reset = useCallback(() => {
     hueRef.current.clear();
     lastRgbRef.current.clear();
+    lastSentAtRef.current.clear();
   }, []);
 
   useEffect(() => {
     if (!active) {
       hueRef.current.clear();
       lastRgbRef.current.clear();
+      lastSentAtRef.current.clear();
       return;
     }
 
-    const TICK_MS = 120;
+    const TICK_MS = 90;
     let lastTickAt = performance.now();
 
     const intervalId = window.setInterval(() => {
@@ -85,10 +89,15 @@ export function useSpectrumFlow({
         const nextHue = advanceHue(hue, s.speed, elapsedMs);
         hueRef.current.set(s.id, nextHue);
 
+        const lastAt = lastSentAtRef.current.get(s.id) ?? 0;
+        const minInterval = getEffectMinIntervalMs(s.connectionType, s.speed);
+        if (now - lastAt < minInterval) continue;
+
         const nextRgb = hsvToRgb({ h: nextHue, s: 1, v: 1 });
         const prevRgb = lastRgbRef.current.get(s.id);
 
         if (hasMeaningfulRgbDelta(prevRgb, nextRgb)) {
+          lastSentAtRef.current.set(s.id, now);
           lastRgbRef.current.set(s.id, nextRgb);
           updates.set(s.id, nextRgb);
           if ((s.connectionType === 'ble' || s.connectionType === 'wifi') && s.connected) {
@@ -102,6 +111,7 @@ export function useSpectrumFlow({
         if (!activeIds.has(id)) {
           hueRef.current.delete(id);
           lastRgbRef.current.delete(id);
+          lastSentAtRef.current.delete(id);
         }
       }
 
@@ -177,9 +187,10 @@ export function useGradientFlow({
     }
 
     let phase = 0;
-    let lastSentColor: RGB | undefined;
+    let lastUiColor: RGB | undefined;
+    const lastSentAtByStrip = new Map<string, number>();
     let lastTickAt = performance.now();
-    const TICK_MS = 160;
+    const TICK_MS = 100;
 
     const id = window.setInterval(() => {
       const now = performance.now();
@@ -203,8 +214,8 @@ export function useGradientFlow({
       const frac = phase - Math.floor(phase);
       const nextColor = lerpRgb(preset.colors[i0], preset.colors[i1], frac);
 
-      if (!hasMeaningfulRgbDelta(lastSentColor, nextColor)) return;
-      lastSentColor = nextColor;
+      if (!hasMeaningfulRgbDelta(lastUiColor, nextColor)) return;
+      lastUiColor = nextColor;
 
       setStrips((prev) => {
         let changedAny = false;
@@ -217,9 +228,15 @@ export function useGradientFlow({
         return changedAny ? next : prev;
       });
 
-      const realTargets = targets.filter(
-        (s) => (s.connectionType === 'ble' || s.connectionType === 'wifi') && s.connected,
-      );
+      const realTargets = targets.filter((s) => {
+        if ((s.connectionType !== 'ble' && s.connectionType !== 'wifi') || !s.connected) {
+          return false;
+        }
+        const prevAt = lastSentAtByStrip.get(s.id) ?? 0;
+        if (now - prevAt < getEffectMinIntervalMs(s.connectionType, spd)) return false;
+        lastSentAtByStrip.set(s.id, now);
+        return true;
+      });
       if (realTargets.length === 0) return;
 
       void dispatchToStrips(

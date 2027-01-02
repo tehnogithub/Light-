@@ -17,7 +17,7 @@ import {
   encodeEffect,
   encodePower,
 } from '../protocols/encoders';
-import { sanitizeStrip, saveStripsToStorage } from '../utils/storage';
+import { DEFAULT_GRADIENT_PRESETS, sanitizeStrip, saveStripsToStorage } from '../utils/storage';
 import {
   buildBackupPayload,
   buildPresetsPayload,
@@ -43,6 +43,13 @@ export interface UseImportExportParams {
   schedules: ScheduleItem[];
   favoriteColors: RGB[];
   effectBookmarks: EffectBookmark[];
+  customGradients?: CustomGradientPreset[];
+  smoothTransitionMs?: number;
+  playlistSceneIds?: string[];
+  autoOpenLast?: boolean;
+  compactMode?: boolean;
+  hapticsEnabled?: boolean;
+  keepAliveActive?: boolean;
   activeBrightness: number;
   activeSpeed: number;
   activeRainbowDirection: RainbowDirection;
@@ -57,6 +64,12 @@ export interface UseImportExportParams {
   setFavoriteColors: Dispatch<SetStateAction<RGB[]>>;
   setEffectBookmarks: Dispatch<SetStateAction<EffectBookmark[]>>;
   setCustomGradients: Dispatch<SetStateAction<CustomGradientPreset[]>>;
+  setSmoothTransitionMs?: Dispatch<SetStateAction<number>>;
+  setPlaylistSceneIds?: Dispatch<SetStateAction<string[]>>;
+  setAutoOpenLast?: Dispatch<SetStateAction<boolean>>;
+  setCompactMode?: Dispatch<SetStateAction<boolean>>;
+  setHapticsEnabled?: Dispatch<SetStateAction<boolean>>;
+  setKeepAliveActive?: Dispatch<SetStateAction<boolean>>;
   dispatchToStrips: (
     targets: LedStrip[],
     encoder: (strip: LedStrip) => EncodedPacket,
@@ -81,6 +94,13 @@ export function useImportExport({
   schedules,
   favoriteColors,
   effectBookmarks,
+  customGradients,
+  smoothTransitionMs,
+  playlistSceneIds,
+  autoOpenLast,
+  compactMode,
+  hapticsEnabled,
+  keepAliveActive,
   activeBrightness,
   activeSpeed,
   activeRainbowDirection,
@@ -95,6 +115,12 @@ export function useImportExport({
   setFavoriteColors,
   setEffectBookmarks,
   setCustomGradients,
+  setSmoothTransitionMs,
+  setPlaylistSceneIds,
+  setAutoOpenLast,
+  setCompactMode,
+  setHapticsEnabled,
+  setKeepAliveActive,
   dispatchToStrips,
   scheduleRestoreState,
 }: UseImportExportParams) {
@@ -114,6 +140,15 @@ export function useImportExport({
       schedules,
       favoriteColors,
       effectBookmarks,
+      customGradients,
+      smoothTransitionMs,
+      playlistSceneIds,
+      preferences: {
+        autoOpenLast,
+        compactMode,
+        hapticsEnabled,
+        keepAliveActive,
+      },
     });
     downloadJsonFile(payload, `svetopult-settings-${new Date().toISOString().slice(0, 10)}.json`);
     showNotice(
@@ -137,6 +172,13 @@ export function useImportExport({
     schedules,
     favoriteColors,
     effectBookmarks,
+    customGradients,
+    smoothTransitionMs,
+    playlistSceneIds,
+    autoOpenLast,
+    compactMode,
+    hapticsEnabled,
+    keepAliveActive,
     showNotice,
     t,
   ]);
@@ -207,7 +249,7 @@ export function useImportExport({
           }
           if (Array.isArray(data.schedules)) {
             const validSchedules = data.schedules
-              .map(sanitizeSchedule)
+              .map((item) => sanitizeSchedule(item))
               .filter((x): x is ScheduleItem => x !== null)
               .slice(0, 100);
             setSchedules(validSchedules);
@@ -231,7 +273,32 @@ export function useImportExport({
               .map(sanitizeGradient)
               .filter((x): x is CustomGradientPreset => x !== null)
               .slice(0, 60);
-            setCustomGradients(validGradients);
+            setCustomGradients([...DEFAULT_GRADIENT_PRESETS, ...validGradients]);
+          }
+          if (
+            setSmoothTransitionMs &&
+            typeof data.smoothTransitionMs === 'number' &&
+            Number.isFinite(data.smoothTransitionMs)
+          ) {
+            setSmoothTransitionMs(Math.min(4000, Math.max(0, Math.round(data.smoothTransitionMs))));
+          }
+          if (setPlaylistSceneIds && Array.isArray(data.playlistSceneIds)) {
+            setPlaylistSceneIds(sanitizeStringArray(data.playlistSceneIds, 100));
+          }
+          if (data.preferences && typeof data.preferences === 'object' && !Array.isArray(data.preferences)) {
+            const prefs = data.preferences as Record<string, unknown>;
+            if (setAutoOpenLast && typeof prefs.autoOpenLast === 'boolean') {
+              setAutoOpenLast(prefs.autoOpenLast);
+            }
+            if (setCompactMode && typeof prefs.compactMode === 'boolean') {
+              setCompactMode(prefs.compactMode);
+            }
+            if (setHapticsEnabled && typeof prefs.hapticsEnabled === 'boolean') {
+              setHapticsEnabled(prefs.hapticsEnabled);
+            }
+            if (setKeepAliveActive && typeof prefs.keepAliveActive === 'boolean') {
+              setKeepAliveActive(prefs.keepAliveActive);
+            }
           }
 
           showNotice(
@@ -252,6 +319,12 @@ export function useImportExport({
       setFavoriteColors,
       setEffectBookmarks,
       setCustomGradients,
+      setSmoothTransitionMs,
+      setPlaylistSceneIds,
+      setAutoOpenLast,
+      setCompactMode,
+      setHapticsEnabled,
+      setKeepAliveActive,
       dispatchToStrips,
       scheduleRestoreState,
       showNotice,

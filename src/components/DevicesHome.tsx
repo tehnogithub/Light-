@@ -432,7 +432,7 @@ export const DevicesHome = memo(function DevicesHome({
                       type="button"
                       onClick={() => onQuickColorChange(rgb)}
                       aria-label={`RGB(${rgb.r}, ${rgb.g}, ${rgb.b})`}
-                      className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full transition-transform hover:scale-110 active:scale-95 ${
+                      className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full transition-transform hover:scale-110 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/80 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)] ${
                         selected
                           ? 'ring-2 ring-amber-500 ring-offset-2 ring-offset-[var(--bg-surface)]'
                           : 'border border-black/10 dark:border-white/15'
@@ -449,7 +449,7 @@ export const DevicesHome = memo(function DevicesHome({
               <button
                 type="button"
                 onClick={strips.length >= 2 ? onOpenGroup : () => onOpenStrip(strips[0].id)}
-                className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-900 dark:text-slate-100 bg-slate-900/[0.06] dark:bg-white/[0.08] hover:bg-slate-900/[0.11] dark:hover:bg-white/[0.14] transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold text-slate-900 dark:text-slate-100 bg-slate-900/[0.06] dark:bg-white/[0.08] hover:bg-slate-900/[0.11] dark:hover:bg-white/[0.14] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70"
               >
                 <SlidersHorizontal className="w-3.5 h-3.5" />
                 <span>{t('Цвет и эффекты', 'Color')}</span>
@@ -949,7 +949,7 @@ export const DevicesHome = memo(function DevicesHome({
                     <button
                       type="button"
                       onClick={onTurnOffAll}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium sh-card text-rose-600 dark:text-rose-300 hover:bg-rose-500/[0.06] transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-medium sh-card text-rose-600 dark:text-rose-300 hover:bg-rose-500/[0.06] transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500/70"
                     >
                       <Power className="w-3.5 h-3.5" />
                       <span>{t('Выключить всё', 'All off')}</span>
@@ -959,7 +959,7 @@ export const DevicesHome = memo(function DevicesHome({
                     <button
                       type="button"
                       onClick={onDisconnectAll}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium sh-card text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-medium sh-card text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70"
                     >
                       <Link2Off className="w-3.5 h-3.5" />
                       <span>{t('Отключить BLE', 'Disconnect')}</span>
@@ -969,7 +969,7 @@ export const DevicesHome = memo(function DevicesHome({
                     <button
                       type="button"
                       onClick={onOpenGroup}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium sh-card text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-medium sh-card text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70"
                     >
                       <Layers className="w-3.5 h-3.5" />
                       <span>{t(`Группа (${strips.length})`, `Group (${strips.length})`)}</span>

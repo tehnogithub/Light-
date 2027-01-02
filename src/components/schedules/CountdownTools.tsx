@@ -123,7 +123,7 @@ export function CountdownTools({
                 type="button"
                 disabled={!hasStrips}
                 onClick={() => onStartSleepTimer(preset.minutes, fadeOut, targetIds)}
-                className="px-3 py-2 rounded-xl sh-inset text-xs font-medium text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white disabled:opacity-40 transition-colors tabular-nums"
+                className="min-h-[40px] px-3.5 py-2 rounded-xl sh-inset text-xs font-medium text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white disabled:opacity-40 transition-colors tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70"
               >
                 {preset.label}
               </button>
@@ -137,14 +137,14 @@ export function CountdownTools({
                 value={customMinutes}
                 onChange={(e) => setCustomMinutes(Math.max(1, Math.min(720, Number(e.target.value) || 1)))}
                 aria-label={t('Своё время в минутах', 'Custom minutes')}
-                className="w-16 rounded-xl sh-inset px-2.5 py-2 font-mono text-xs text-slate-900 dark:text-slate-100 tabular-nums focus:border-slate-900/30 dark:focus:border-white/30 focus:outline-none"
+                className="w-16 min-h-[40px] rounded-xl sh-inset px-2.5 py-2 font-mono text-xs text-slate-900 dark:text-slate-100 tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70"
               />
               <span className="text-xs text-slate-500">{t('мин', 'min')}</span>
               <button
                 type="button"
                 disabled={!hasStrips}
                 onClick={() => onStartSleepTimer(customMinutes, fadeOut, targetIds)}
-                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-900 text-white dark:bg-white/[0.12] dark:text-slate-100 hover:opacity-90 disabled:opacity-40 transition-opacity"
+                className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold bg-slate-900 text-white dark:bg-slate-100 dark:text-[var(--bg-canvas)] hover:opacity-90 disabled:opacity-40 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70"
               >
                 {t('Старт', 'Start')}
               </button>
@@ -255,7 +255,7 @@ export function CountdownTools({
                       targetIds,
                     )
                   }
-                  className="px-3 py-2 rounded-xl sh-inset text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-amber-500/40 disabled:opacity-40 transition-colors tabular-nums"
+                  className="min-h-[40px] px-3.5 py-2 rounded-xl sh-inset text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-amber-500/40 disabled:opacity-40 transition-colors tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70"
                 >
                   {preset.label}
                 </button>
@@ -271,7 +271,7 @@ export function CountdownTools({
                     setSunriseCustomMinutes(Math.max(1, Math.min(60, Number(e.target.value) || 1)))
                   }
                   aria-label={t('Длительность рассвета в минутах', 'Sunrise duration in minutes')}
-                  className="w-16 rounded-xl sh-inset px-2.5 py-2 font-mono text-xs text-slate-900 dark:text-slate-100 tabular-nums focus:border-slate-900/30 dark:focus:border-white/30 focus:outline-none"
+                  className="w-16 min-h-[40px] rounded-xl sh-inset px-2.5 py-2 font-mono text-xs text-slate-900 dark:text-slate-100 tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70"
                 />
                 <span className="text-xs text-slate-500">{t('мин', 'min')}</span>
                 <button
@@ -285,7 +285,7 @@ export function CountdownTools({
                       targetIds,
                     )
                   }
-                  className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-amber-500/20 text-amber-800 dark:text-amber-100 hover:bg-amber-500/30 disabled:opacity-40 transition-colors"
+                  className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 disabled:opacity-40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70"
                 >
                   {t('Запустить', 'Start')}
                 </button>
@@ -312,7 +312,7 @@ export function CountdownTools({
               type="button"
               disabled={!hasStrips || Boolean(sleepTimer?.active)}
               onClick={() => onStartSleepTimer(min, true, targetIds, min * 60, true)}
-              className="px-3 py-2 rounded-xl sh-inset text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-sky-500/40 disabled:opacity-40 transition-colors tabular-nums"
+              className="min-h-[40px] px-3.5 py-2 rounded-xl sh-inset text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-sky-500/40 disabled:opacity-40 transition-colors tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/70"
             >
               {t(`${min} мин`, `${min}m`)}
             </button>

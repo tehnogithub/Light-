@@ -6,6 +6,7 @@ import {
   clampElapsedMs,
   computeSunriseFrame,
   computeSunsetBrightness,
+  getEffectMinIntervalMs,
   hasMeaningfulRgbDelta,
   isSameRgb,
 } from '../src/utils/effectMath.ts';
@@ -60,3 +61,19 @@ test('computeSunsetBrightness fades smoothly from start brightness down to 1%', 
   assert.equal(computeSunsetBrightness(1.5, 81), 1);
   assert.equal(computeSunsetBrightness(0.5, 1), 1);
 });
+
+test('getEffectMinIntervalMs paces virtual < ble < wifi at high speed and slows down at low speed', () => {
+  const fastVirtual = getEffectMinIntervalMs('virtual', 100);
+  const fastBle = getEffectMinIntervalMs('ble', 100);
+  const fastWifi = getEffectMinIntervalMs('wifi', 100);
+  assert.ok(fastVirtual < fastBle);
+  assert.ok(fastBle < fastWifi);
+
+  const slowVirtual = getEffectMinIntervalMs('virtual', 1);
+  const slowBle = getEffectMinIntervalMs('ble', 1);
+  const slowWifi = getEffectMinIntervalMs('wifi', 1);
+  assert.ok(slowVirtual > fastVirtual);
+  assert.ok(slowBle > fastBle);
+  assert.ok(slowWifi > fastWifi);
+});
+
