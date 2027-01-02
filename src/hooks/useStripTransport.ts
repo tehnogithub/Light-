@@ -39,8 +39,8 @@ export function useStripTransport(langRef: MutableRefObject<'ru' | 'en'>) {
   const throttleSlotsRef = useRef<Map<string, ThrottleSlot>>(new Map());
   const restoreConnectTimersRef = useRef<Map<string, number>>(new Map());
   const fadeTimerRef = useRef<number | null>(null);
-  const restoreBrightnessTimerRef = useRef<number | null>(null);
-  const restoreLightTimerRef = useRef<number | null>(null);
+  const restoreBrightnessTimersRef = useRef<Map<string, number>>(new Map());
+  const restoreLightTimersRef = useRef<Map<string, number>>(new Map());
   const sceneSpeedTimerRef = useRef<number | null>(null);
   const sunriseStartTimersRef = useRef<number[]>([]);
 
@@ -219,17 +219,15 @@ export function useStripTransport(langRef: MutableRefObject<'ru' | 'en'>) {
     restoreConnectTimersRef.current.forEach((tid) => window.clearTimeout(tid));
     restoreConnectTimersRef.current.clear();
 
+    restoreBrightnessTimersRef.current.forEach((tid) => window.clearTimeout(tid));
+    restoreBrightnessTimersRef.current.clear();
+
+    restoreLightTimersRef.current.forEach((tid) => window.clearTimeout(tid));
+    restoreLightTimersRef.current.clear();
+
     if (fadeTimerRef.current) {
       window.clearInterval(fadeTimerRef.current);
       fadeTimerRef.current = null;
-    }
-    if (restoreBrightnessTimerRef.current) {
-      window.clearTimeout(restoreBrightnessTimerRef.current);
-      restoreBrightnessTimerRef.current = null;
-    }
-    if (restoreLightTimerRef.current) {
-      window.clearTimeout(restoreLightTimerRef.current);
-      restoreLightTimerRef.current = null;
     }
     if (sceneSpeedTimerRef.current) {
       window.clearTimeout(sceneSpeedTimerRef.current);
@@ -255,6 +253,16 @@ export function useStripTransport(langRef: MutableRefObject<'ru' | 'en'>) {
       window.clearTimeout(reconnectTimer);
       restoreConnectTimersRef.current.delete(stripId);
     }
+    const restoreBrtTimer = restoreBrightnessTimersRef.current.get(stripId);
+    if (restoreBrtTimer !== undefined) {
+      window.clearTimeout(restoreBrtTimer);
+      restoreBrightnessTimersRef.current.delete(stripId);
+    }
+    const restoreLightTimer = restoreLightTimersRef.current.get(stripId);
+    if (restoreLightTimer !== undefined) {
+      window.clearTimeout(restoreLightTimer);
+      restoreLightTimersRef.current.delete(stripId);
+    }
   }, []);
 
   useEffect(() => {
@@ -265,59 +273,63 @@ export function useStripTransport(langRef: MutableRefObject<'ru' | 'en'>) {
 
   const scheduleRestoreState = useCallback(
     (targets: LedStrip[], overrideColor?: RGB, overrideBrightness?: number, skipColor = false) => {
-      if (restoreBrightnessTimerRef.current) {
-        window.clearTimeout(restoreBrightnessTimerRef.current);
-      }
-      if (restoreLightTimerRef.current) {
-        window.clearTimeout(restoreLightTimerRef.current);
-      }
-      restoreBrightnessTimerRef.current = window.setTimeout(() => {
-        if (!skipColor) {
-          void dispatchToStrips(targets, (s) => {
-            const brt = overrideBrightness ?? s.brightness;
-            const col = applyWhiteBalance(overrideColor ?? s.color, s.whiteBalance);
-            if (!overrideColor && s.effect !== 'static') {
+      for (const target of targets) {
+        const prevBrt = restoreBrightnessTimersRef.current.get(target.id);
+        if (prevBrt !== undefined) window.clearTimeout(prevBrt);
+        const prevLight = restoreLightTimersRef.current.get(target.id);
+        if (prevLight !== undefined) window.clearTimeout(prevLight);
+
+        const needSeparateBrightness =
+          target.connectionType !== 'wifi' &&
+          (target.protocol === 'ideal-t1' ||
+            target.protocol === 'lotus' ||
+            target.protocol === 'magic' ||
+            (target.protocol === 'ideal-t2' && (target.idealBrightnessMode ?? 'light') === 'light'));
+
+        const timerId = window.setTimeout(() => {
+          restoreBrightnessTimersRef.current.delete(target.id);
+          if (!skipColor) {
+            void dispatchToStrips([target], (s) => {
+              const brt = overrideBrightness ?? s.brightness;
+              const col = applyWhiteBalance(overrideColor ?? s.color, s.whiteBalance);
+              if (!overrideColor && s.effect !== 'static') {
+                return attachWifi(
+                  s,
+                  encodeEffect(s.protocol, s.effect, col, brt, s.speed, s.idealBrightnessMode, {
+                    rainbowDirection: s.rainbowDirection,
+                    idealRainbowMultCode: s.idealRainbowMultCode,
+                    magicModeSubtype: s.magicModeSubtype,
+                    magicEffectCode: s.magicEffectCode,
+                    rgbOrder: s.rgbOrder,
+                  }),
+                  buildWledEffectPayload(s.effect, s.speed, brt, col),
+                );
+              }
               return attachWifi(
                 s,
-                encodeEffect(s.protocol, s.effect, col, brt, s.speed, s.idealBrightnessMode, {
-                  rainbowDirection: s.rainbowDirection,
-                  idealRainbowMultCode: s.idealRainbowMultCode,
-                  magicModeSubtype: s.magicModeSubtype,
-                  magicEffectCode: s.magicEffectCode,
-                  rgbOrder: s.rgbOrder,
-                }),
-                buildWledEffectPayload(s.effect, s.speed, brt, col),
+                encodeColor(s.protocol, col, brt, s.idealBrightnessMode, s.rgbOrder),
+                buildWledColorPayload(col, brt),
               );
-            }
-            return attachWifi(
-              s,
-              encodeColor(s.protocol, col, brt, s.idealBrightnessMode, s.rgbOrder),
-              buildWledColorPayload(col, brt),
-            );
-          });
-        }
-        const needSeparateBrightness = targets.filter(
-          (s) =>
-            s.connectionType !== 'wifi' &&
-            (s.protocol === 'ideal-t1' ||
-              s.protocol === 'lotus' ||
-              s.protocol === 'magic' ||
-              (s.protocol === 'ideal-t2' && (s.idealBrightnessMode ?? 'light') === 'light')),
-        );
-        if (needSeparateBrightness.length > 0) {
-          restoreLightTimerRef.current = window.setTimeout(() => {
-            void dispatchToStrips(needSeparateBrightness, (s) =>
-              encodeBrightness(
-                s.protocol,
-                overrideBrightness ?? s.brightness,
-                overrideColor ?? s.color,
-                s.idealBrightnessMode,
-                s.rgbOrder,
-              ),
-            );
-          }, skipColor ? 0 : 120);
-        }
-      }, skipColor ? 130 : 260);
+            });
+          }
+          if (needSeparateBrightness) {
+            const lightTimerId = window.setTimeout(() => {
+              restoreLightTimersRef.current.delete(target.id);
+              void dispatchToStrips([target], (s) =>
+                encodeBrightness(
+                  s.protocol,
+                  overrideBrightness ?? s.brightness,
+                  overrideColor ?? s.color,
+                  s.idealBrightnessMode,
+                  s.rgbOrder,
+                ),
+              );
+            }, skipColor ? 0 : 120);
+            restoreLightTimersRef.current.set(target.id, lightTimerId);
+          }
+        }, skipColor ? 130 : 260);
+        restoreBrightnessTimersRef.current.set(target.id, timerId);
+      }
     },
     [dispatchToStrips],
   );
@@ -355,7 +367,7 @@ export function useStripTransport(langRef: MutableRefObject<'ru' | 'en'>) {
     scheduleRestoreState,
     restoreStripAfterConnect,
     fadeTimerRef,
-    restoreLightTimerRef,
+    restoreLightTimersRef,
     sceneSpeedTimerRef,
     sunriseStartTimersRef,
   };

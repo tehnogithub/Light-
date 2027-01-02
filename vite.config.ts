@@ -34,7 +34,7 @@ export default defineConfig(() => {
         },
       },
       VitePWA({
-        registerType: 'autoUpdate',
+        registerType: 'prompt',
         manifest: false,
         useCredentials,
         includeAssets: [
@@ -46,7 +46,6 @@ export default defineConfig(() => {
           'pwa-maskable-512x512.png',
         ],
         workbox: {
-          skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -98,7 +98,7 @@ interface ControlViewProps {
 
 const BRIGHTNESS_PRESETS = [10, 30, 65, 100];
 
-export function ControlView({
+export const ControlView = memo(function ControlView({
   strips,
   selectedStrips,
   activeColor,
@@ -697,4 +697,4 @@ export function ControlView({
       </div>
     </div>
   );
-}
+});

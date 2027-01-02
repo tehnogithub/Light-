@@ -61,7 +61,7 @@ export function useSpectrumFlow({
       return;
     }
 
-    const TICK_MS = 160;
+    const TICK_MS = 120;
     let lastTickAt = performance.now();
 
     const intervalId = window.setInterval(() => {
@@ -165,10 +165,13 @@ export function useGradientFlow({
   setActiveGradientId: Dispatch<SetStateAction<string | null>>;
   dispatchToStrips: DispatchFn;
 }) {
+  const customGradientsRef = useRef<CustomGradientPreset[]>(customGradients);
+  customGradientsRef.current = customGradients;
+
   useEffect(() => {
     if (!activeGradientId) return;
-    const preset = customGradients.find((g) => g.id === activeGradientId);
-    if (!preset || preset.colors.length < 2) {
+    const initialPreset = customGradientsRef.current.find((g) => g.id === activeGradientId);
+    if (!initialPreset || initialPreset.colors.length < 2) {
       setActiveGradientId(null);
       return;
     }
@@ -176,13 +179,19 @@ export function useGradientFlow({
     let phase = 0;
     let lastSentColor: RGB | undefined;
     let lastTickAt = performance.now();
-    const TICK_MS = 180;
+    const TICK_MS = 160;
 
     const id = window.setInterval(() => {
       const now = performance.now();
       const elapsedMs = now - lastTickAt;
       lastTickAt = now;
       if (document.hidden) return;
+
+      const preset = customGradientsRef.current.find((g) => g.id === activeGradientId);
+      if (!preset || preset.colors.length < 2) {
+        setActiveGradientId(null);
+        return;
+      }
 
       const targets = stripsRef.current.filter((s) => s.selected && s.power);
       if (targets.length === 0) return;
@@ -233,7 +242,7 @@ export function useGradientFlow({
     }, TICK_MS);
 
     return () => window.clearInterval(id);
-  }, [activeGradientId, customGradients, stripsRef, setStrips, setActiveGradientId, dispatchToStrips]);
+  }, [activeGradientId, stripsRef, setStrips, setActiveGradientId, dispatchToStrips]);
 }
 
 /**

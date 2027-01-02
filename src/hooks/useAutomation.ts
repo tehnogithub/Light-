@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type {
   EncodedPacket,
@@ -25,9 +25,11 @@ import {
 import { applyWhiteBalance } from '../utils/color';
 import { attachWifi } from '../utils/backup';
 import { PRESET_SCENE_TEXT } from '../i18n';
+import { evaluateDueSchedules } from '../utils/scheduleRunner';
 import { useSleepTimerRunner, useSunriseRunner } from './useBackgroundEffects';
 
 interface UseAutomationParams {
+  schedules: ScheduleItem[];
   stripsRef: MutableRefObject<LedStrip[]>;
   scenesRef: MutableRefObject<LedScene[]>;
   langRef: MutableRefObject<'ru' | 'en'>;
@@ -49,6 +51,7 @@ interface UseAutomationParams {
 }
 
 export function useAutomation({
+  schedules,
   stripsRef,
   scenesRef,
   langRef,
@@ -59,6 +62,9 @@ export function useAutomation({
   scheduleRestoreState,
   showNotice,
 }: UseAutomationParams) {
+  const schedulesRef = useRef<ScheduleItem[]>(schedules);
+  schedulesRef.current = schedules;
+  const triggeredKeysRef = useRef<Set<string>>(new Set());
   const [sleepTimer, setSleepTimer] = useState<SleepTimerState | null>(null);
   const [remainingSeconds, setRemainingSeconds] = useState(0);
   const [sunrise, setSunrise] = useState<SunriseState | null>(null);
@@ -252,20 +258,20 @@ export function useAutomation({
   });
 
   const executeSchedule = useCallback(
-    (item: ScheduleItem) => {
-      if (document.hidden) return;
+    (item: ScheduleItem): boolean => {
+      if (document.hidden) return false;
       const all = stripsRef.current;
       const targets = (
         item.targetIds.length === 0 ? all : all.filter((s) => item.targetIds.includes(s.id))
       ).filter((s) => s.connectionType === 'virtual' || s.connected);
-      if (targets.length === 0) return;
+      if (targets.length === 0) return false;
 
       const smoothMin = Math.max(0, Math.round(item.smoothDurationMin ?? 0));
 
       if (item.action === 'off') {
         if (smoothMin > 0) {
           handleStartSleepTimer(smoothMin, true, item.targetIds, smoothMin * 60, true);
-          return;
+          return true;
         }
         setStrips((prev) =>
           prev.map((s) => (targets.some((t) => t.id === s.id) ? { ...s, power: false } : s)),
@@ -286,7 +292,7 @@ export function useAutomation({
             Boolean(item.sunriseWarm),
             item.targetIds,
           );
-          return;
+          return true;
         }
 
         const linkedScene = item.sceneId
@@ -322,7 +328,7 @@ export function useAutomation({
               ? `Schedule "${item.name}": scene "${scName}" (${targets.length})`
               : `Расписание «${item.name}»: сцена «${scName}» (${targets.length})`,
           );
-          return;
+          return true;
         }
 
         const nextBrt = item.brightness;
@@ -345,6 +351,7 @@ export function useAutomation({
             : `Расписание «${item.name}»: включено (${targets.length})`,
         );
       }
+      return true;
     },
     [
       dispatchToStrips,
@@ -361,34 +368,46 @@ export function useAutomation({
 
   useEffect(() => {
     const check = () => {
-      const now = new Date();
-      const hh = String(now.getHours()).padStart(2, '0');
-      const mm = String(now.getMinutes()).padStart(2, '0');
-      const currentHHMM = `${hh}:${mm}`;
-      const day = now.getDay();
-      const dateKey = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()} ${currentHHMM}`;
-
-      setSchedules((prev) => {
-        let changed = false;
-        const next = prev.map((item) => {
-          if (
-            item.enabled &&
-            item.time === currentHHMM &&
-            item.days.includes(day) &&
-            item.lastTriggeredKey !== dateKey
-          ) {
-            changed = true;
-            executeSchedule(item);
-            return { ...item, lastTriggeredKey: dateKey };
-          }
-          return item;
-        });
-        return changed ? next : prev;
+      // Do not consume/mark schedules while backgrounded; visibilitychange will re-check on resume
+      if (document.hidden) return;
+      const due = evaluateDueSchedules(schedulesRef.current, new Date(), triggeredKeysRef.current, {
+        graceMinutes: 5,
       });
+      if (due.length === 0) return;
+
+      const executedById = new Map<string, string>();
+      for (const match of due) {
+        triggeredKeysRef.current.add(match.triggerKey);
+        const didRun = executeSchedule(match.item);
+        if (didRun) {
+          executedById.set(match.item.id, match.dateKey);
+        } else {
+          // Keep eligible for retry when the strip reconnects or tab stays open during the window
+          triggeredKeysRef.current.delete(match.triggerKey);
+        }
+      }
+
+      if (executedById.size > 0) {
+        setSchedules((prev) =>
+          prev.map((item) => {
+            const nextKey = executedById.get(item.id);
+            return nextKey ? { ...item, lastTriggeredKey: nextKey } : item;
+          }),
+        );
+      }
     };
 
+    const handleVisibility = () => {
+      if (!document.hidden) check();
+    };
+
+    check();
     const id = window.setInterval(check, 10000);
-    return () => window.clearInterval(id);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, [executeSchedule, setSchedules]);
 
   const handleSyncAllClocks = useCallback(async () => {
@@ -477,11 +496,24 @@ export function useAutomation({
 
   const handleUpsertSchedule = useCallback(
     (item: ScheduleItem) => {
+      const prevExisting = schedulesRef.current.find((s) => s.id === item.id);
+      const timingChanged =
+        !prevExisting ||
+        prevExisting.time !== item.time ||
+        prevExisting.days.join(',') !== item.days.join(',');
+
+      if (timingChanged) {
+        const prefix = `${item.id}@`;
+        for (const key of Array.from(triggeredKeysRef.current)) {
+          if (key.startsWith(prefix)) triggeredKeysRef.current.delete(key);
+        }
+      }
+
       setSchedules((prev) => {
         const idx = prev.findIndex((s) => s.id === item.id);
         if (idx === -1) return [...prev, item];
         const next = [...prev];
-        next[idx] = { ...item, lastTriggeredKey: undefined };
+        next[idx] = timingChanged ? { ...item, lastTriggeredKey: undefined } : item;
         return next;
       });
       void handlePushScheduleToHardware(item);

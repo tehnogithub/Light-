@@ -52,6 +52,8 @@ interface NavigatorWithBluetooth extends Navigator {
   };
 }
 
+type CoalescedWriteResult = { ok: boolean; error?: unknown };
+
 interface ActiveConnection {
   device: BleDevice;
   characteristic: BleCharacteristic;
@@ -62,11 +64,26 @@ interface ActiveConnection {
   characteristicUuid: string;
   protocol: ProtocolId;
   writeChain: Promise<void>;
-  pendingCoalesced?: Map<string, { bytes: Uint8Array; protocolHint?: ProtocolId; waiters: Array<() => void> }>;
+  pendingCoalesced?: Map<
+    string,
+    { bytes: Uint8Array; protocolHint?: ProtocolId; waiters: Array<(result: CoalescedWriteResult) => void> }
+  >;
   disconnectListener: () => void;
 }
 
 const activeConnections = new Map<string, ActiveConnection>();
+
+function flushPendingCoalesced(conn: ActiveConnection, result: CoalescedWriteResult): void {
+  const pendingMap = conn.pendingCoalesced;
+  if (!pendingMap || pendingMap.size === 0) return;
+  const entries = Array.from(pendingMap.values());
+  pendingMap.clear();
+  for (const entry of entries) {
+    for (const notify of entry.waiters) {
+      notify(result);
+    }
+  }
+}
 
 const LED_NAME_PREFIXES = [
   'ELK-',
@@ -265,11 +282,14 @@ async function setupGattConnection(
 
   const connId = connIdOverride ?? `ble-${device.id}`;
   const prevConn = activeConnections.get(connId);
-  if (prevConn?.device.removeEventListener) {
-    try {
-      prevConn.device.removeEventListener('gattserverdisconnected', prevConn.disconnectListener);
-    } catch {
-      // ignore cleanup error
+  if (prevConn) {
+    flushPendingCoalesced(prevConn, { ok: false });
+    if (prevConn.device.removeEventListener) {
+      try {
+        prevConn.device.removeEventListener('gattserverdisconnected', prevConn.disconnectListener);
+      } catch {
+        // ignore cleanup error
+      }
     }
   }
 
@@ -289,6 +309,7 @@ async function setupGattConnection(
   connection.disconnectListener = () => {
     if (activeConnections.get(connId) === connection) {
       activeConnections.delete(connId);
+      flushPendingCoalesced(connection, { ok: false });
       onDisconnected(connId);
     }
   };
@@ -323,13 +344,18 @@ export async function connectBleStrip(
       const remembered = await nav.bluetooth.getDevices();
       const found = remembered.find((d) => d.id === knownBleDeviceId);
       if (found) {
-        const timeoutPromise = new Promise<never>((_, reject) => {
-          window.setTimeout(() => reject(new Error('timeout')), 5000);
-        });
-        return await Promise.race([
-          setupGattConnection(found, preferredProtocol, existingConnId, onDisconnected),
-          timeoutPromise,
-        ]);
+        let timeoutId: ReturnType<typeof globalThis.setTimeout> | undefined;
+        try {
+          const timeoutPromise = new Promise<never>((_, reject) => {
+            timeoutId = globalThis.setTimeout(() => reject(new Error('timeout')), 5000);
+          });
+          return await Promise.race([
+            setupGattConnection(found, preferredProtocol, existingConnId, onDisconnected),
+            timeoutPromise,
+          ]);
+        } finally {
+          if (timeoutId !== undefined) globalThis.clearTimeout(timeoutId);
+        }
       }
     } catch {
       // Fall through to interactive picker
@@ -443,7 +469,7 @@ async function performSingleGattWrite(
   } catch (firstErr) {
     // 1 silent retry after a short backoff on transient GATT busy / hiccup errors
     if (isTransientGattError(firstErr) && conn.device.gatt?.connected) {
-      await new Promise((r) => window.setTimeout(r, 45));
+      await new Promise((r) => globalThis.setTimeout(r, 45));
       if (!conn.device.gatt?.connected) throw firstErr;
       await executeOnce();
       return;
@@ -463,6 +489,9 @@ export async function writeBytesToStrip(
     return false;
   }
 
+  const isSameLiveConn = () =>
+    activeConnections.get(id) === conn && Boolean(conn.device.gatt?.connected);
+
   // Coalesce high-frequency updates (color wheel, brightness, music) so only the newest value hits GATT
   if (coalesceKey) {
     if (!conn.pendingCoalesced) {
@@ -472,14 +501,15 @@ export async function writeBytesToStrip(
     if (existing) {
       existing.bytes = bytes;
       existing.protocolHint = protocolHint;
-      await new Promise<void>((resolve) => {
+      const result = await new Promise<CoalescedWriteResult>((resolve) => {
         existing.waiters.push(resolve);
       });
-      return Boolean(activeConnections.get(id)?.device.gatt?.connected);
+      if (result.error !== undefined) throw result.error;
+      return result.ok && isSameLiveConn();
     }
 
-    let resolveFirst!: () => void;
-    const firstDone = new Promise<void>((resolve) => {
+    let resolveFirst!: (result: CoalescedWriteResult) => void;
+    const firstDone = new Promise<CoalescedWriteResult>((resolve) => {
       resolveFirst = resolve;
     });
     conn.pendingCoalesced.set(coalesceKey, {
@@ -488,34 +518,44 @@ export async function writeBytesToStrip(
       waiters: [resolveFirst],
     });
 
-    let writeError: unknown = null;
-    conn.writeChain = conn.writeChain.catch(() => {}).then(async () => {
+    conn.writeChain = conn.writeChain.then(async () => {
       const pending = conn.pendingCoalesced?.get(coalesceKey);
       conn.pendingCoalesced?.delete(coalesceKey);
       if (!pending) return;
+      let outcome: CoalescedWriteResult;
       try {
-        if (!conn.device.gatt?.connected) return;
-        await performSingleGattWrite(conn, pending.bytes, pending.protocolHint);
+        if (!isSameLiveConn()) {
+          outcome = { ok: false };
+        } else {
+          await performSingleGattWrite(conn, pending.bytes, pending.protocolHint);
+          outcome = { ok: isSameLiveConn() };
+        }
       } catch (err) {
-        writeError = err;
-      } finally {
-        for (const notify of pending.waiters) notify();
+        outcome = { ok: false, error: err };
+      }
+      for (const notify of pending.waiters) {
+        notify(outcome);
       }
     });
 
-    await firstDone;
-    if (writeError) throw writeError;
-    return Boolean(activeConnections.get(id)?.device.gatt?.connected);
+    const result = await firstDone;
+    if (result.error !== undefined) throw result.error;
+    return result.ok && isSameLiveConn();
   }
 
-  // Standard serialized GATT write for discrete commands (power, mode, clock, schedules)
-  conn.writeChain = conn.writeChain.catch(() => {}).then(async () => {
-    if (!conn.device.gatt?.connected) return;
+  // Standard serialized GATT write for discrete commands (power, mode, clock, schedules).
+  // Capture each call's own promise so later queued writes never swallow or overwrite this caller's outcome.
+  const opPromise = conn.writeChain.then(async (): Promise<boolean> => {
+    if (!isSameLiveConn()) return false;
     await performSingleGattWrite(conn, bytes, protocolHint);
+    return isSameLiveConn();
   });
+  conn.writeChain = opPromise.then(
+    () => undefined,
+    () => undefined,
+  );
 
-  await conn.writeChain;
-  return Boolean(activeConnections.get(id)?.device.gatt?.connected);
+  return await opPromise;
 }
 
 export interface MultPaletteResult {
@@ -556,7 +596,19 @@ export async function sendIdealRainbowPalette(
   let replyText: string | undefined;
   let replyHex: string | undefined;
 
-  conn.writeChain = conn.writeChain.catch(() => {}).then(async () => {
+  const isSameLiveConn = () =>
+    activeConnections.get(id) === conn && Boolean(conn.device.gatt?.connected);
+
+  const opPromise = conn.writeChain.then(async (): Promise<MultPaletteResult> => {
+    if (!isSameLiveConn()) {
+      return {
+        ok: false,
+        usedDataChar: false,
+        hasNotifyChar,
+        gotAck: false,
+        errorMessage: getCurrentLang() === 'en' ? 'Strip is not connected.' : 'Лента не подключена.',
+      };
+    }
     const ch = conn.characteristic;
     const notifyCh = conn.notifyCharacteristic;
     const dataCh = conn.dataCharacteristic;
@@ -620,15 +672,15 @@ export async function sendIdealRainbowPalette(
 
       if (ackListener) {
         await new Promise<void>((resolve) => {
-          const t = window.setTimeout(resolve, waitMs);
+          const t = globalThis.setTimeout(resolve, waitMs);
           ackResolve = () => {
-            window.clearTimeout(t);
+            globalThis.clearTimeout(t);
             resolve();
           };
         });
       }
 
-      if (dataCh) {
+      if (dataCh && isSameLiveConn()) {
         usedDataChar = true;
         const rgbBuf = rgbBytes.slice().buffer as ArrayBuffer;
         if (dataCh.properties.writeWithoutResponse && dataCh.writeValueWithoutResponse) {
@@ -644,6 +696,7 @@ export async function sendIdealRainbowPalette(
           await dataCh.writeValue(rgbBuf);
         }
       }
+      return { ok: isSameLiveConn(), usedDataChar, hasNotifyChar, gotAck, replyText, replyHex };
     } finally {
       if (notifyCh && ackListener && notifyCh.removeEventListener) {
         try {
@@ -654,10 +707,13 @@ export async function sendIdealRainbowPalette(
       }
     }
   });
+  conn.writeChain = opPromise.then(
+    () => undefined,
+    () => undefined,
+  );
 
   try {
-    await conn.writeChain;
-    return { ok: true, usedDataChar, hasNotifyChar, gotAck, replyText, replyHex };
+    return await opPromise;
   } catch (err) {
     return {
       ok: false,
@@ -676,6 +732,8 @@ export async function sendIdealRainbowPalette(
 export function disconnectBleStrip(id: string): void {
   const conn = activeConnections.get(id);
   if (conn) {
+    activeConnections.delete(id);
+    flushPendingCoalesced(conn, { ok: false });
     if (conn.device.removeEventListener) {
       try {
         conn.device.removeEventListener('gattserverdisconnected', conn.disconnectListener);
@@ -688,7 +746,6 @@ export function disconnectBleStrip(id: string): void {
     } catch {
       // ignore disconnect errors
     }
-    activeConnections.delete(id);
   }
 }
 

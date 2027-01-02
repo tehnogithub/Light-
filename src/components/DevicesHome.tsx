@@ -569,7 +569,7 @@ export const DevicesHome = memo(function DevicesHome({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder={t('Поиск по названию или комнате', 'Search by name or room')}
-                className="w-full rounded-xl sh-card pl-9 pr-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-slate-900/25 dark:focus:border-white/25 focus:outline-none"
+                className="w-full rounded-xl sh-card pl-9 pr-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:border-amber-500/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
               />
             </div>
           )}
@@ -1043,9 +1043,11 @@ export const DevicesHome = memo(function DevicesHome({
                   <button
                     type="button"
                     onClick={onClearDemo}
-                    className="text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white underline-offset-4 hover:underline whitespace-nowrap"
+                    className="inline-flex items-center justify-center min-h-[40px] px-3.5 py-2 rounded-xl border border-sky-500/35 bg-sky-500/10 hover:bg-sky-500/20 text-xs font-semibold text-sky-800 dark:text-sky-200 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/70"
                   >
-                    {t('Выключить демо', 'Remove demo')}
+                    {realCount === 0
+                      ? t('Выйти из демо', 'Exit demo')
+                      : t('Убрать демо', 'Remove demo')}
                   </button>
                 </div>
 

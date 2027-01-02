@@ -1,4 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { LogOut, Sparkles } from 'lucide-react';
 import type {
   AppTab,
   CustomGradientPreset,
@@ -92,6 +93,7 @@ import { ControlView } from './components/ControlView';
 import { DevicesHome } from './components/DevicesHome';
 import { DeviceSettingsModal, type IdealTestVariant } from './components/DeviceSettingsModal';
 import { AppHeader, BottomNav } from './components/AppShellChrome';
+import { SwUpdateBanner } from './components/SwUpdateBanner';
 
 import type { SceneDraft } from './components/ScenesView';
 
@@ -212,7 +214,7 @@ export default function App() {
     scheduleRestoreState,
     restoreStripAfterConnect,
     fadeTimerRef,
-    restoreLightTimerRef,
+    restoreLightTimersRef,
     sceneSpeedTimerRef,
     sunriseStartTimersRef,
   } = useStripTransport(langRef);
@@ -229,6 +231,7 @@ export default function App() {
     handleSyncAllClocks,
     handleUpsertSchedule,
   } = useAutomation({
+    schedules,
     stripsRef,
     scenesRef,
     langRef,
@@ -425,11 +428,12 @@ export default function App() {
         ? encodeSyncClock(res.protocol, new Date())
         : null;
       if (clockPkt) {
+        const loggedStripName = existing?.name ?? newStrip.name;
         void writeBytesToStrip(res.id, clockPkt.bytes, res.protocol)
           .then((ok) => {
             appendLog({
               stripId: res.id,
-              stripName: newStrip.name,
+              stripName: loggedStripName,
               protocol: res.protocol,
               commandLabel: clockPkt.commandLabel,
               hex: bytesToHex(clockPkt.bytes),
@@ -444,7 +448,7 @@ export default function App() {
           .catch((err) => {
             appendLog({
               stripId: res.id,
-              stripName: newStrip.name,
+              stripName: loggedStripName,
               protocol: res.protocol,
               commandLabel: clockPkt.commandLabel,
               hex: bytesToHex(clockPkt.bytes),
@@ -457,12 +461,9 @@ export default function App() {
             });
           });
       }
-      const existingMatch = stripsRef.current.find(
-        (s) => s.bleDeviceId === res.bleDeviceId || s.id === res.id,
-      );
-      if (existingMatch && existingMatch.autoRestoreOnConnect !== false) {
+      if (existing && existing.autoRestoreOnConnect !== false) {
         restoreStripAfterConnect({
-          ...existingMatch,
+          ...existing,
           connected: true,
           bleDeviceId: res.bleDeviceId,
           bleDeviceName: res.bleDeviceName,
@@ -491,13 +492,20 @@ export default function App() {
   };
 
   const handleLoadDemo = () => {
-    setStrips(
-      DEMO_STRIPS_TEMPLATE.map((s) => ({
-        ...s,
-        name: localizeDefaultText(s.name, langRef.current),
-        room: localizeDefaultText(s.room, langRef.current),
-      })),
-    );
+    const demoItems = DEMO_STRIPS_TEMPLATE.map((s) => ({
+      ...s,
+      name: localizeDefaultText(s.name, langRef.current),
+      room: localizeDefaultText(s.room, langRef.current),
+    }));
+    setStrips((prev) => {
+      const existingReal = prev.filter((s) => s.connectionType !== 'virtual');
+      if (existingReal.length === 0) return demoItems;
+      const existingIds = new Set(prev.map((s) => s.id));
+      const newDemos = demoItems
+        .filter((d) => !existingIds.has(d.id))
+        .map((d) => ({ ...d, selected: false }));
+      return newDemos.length > 0 ? [...prev, ...newDemos] : prev;
+    });
     setScanError(null);
     showNotice(
       t('Добавлены 3 демо-ленты для проверки интерфейса', 'Added 3 demo strips to preview the interface'),
@@ -505,9 +513,24 @@ export default function App() {
   };
 
   const handleClearDemo = () => {
-    setStrips((prev) => prev.filter((s) => s.connectionType !== 'virtual'));
+    const prevAll = stripsRef.current;
+    const removedIds = new Set(
+      prevAll.filter((s) => s.connectionType === 'virtual').map((s) => s.id),
+    );
+    for (const id of removedIds) {
+      clearStripDispatchSlots(id);
+    }
+    const remaining = prevAll.filter((s) => s.connectionType !== 'virtual');
+    setStrips(remaining);
+    if (settingsStripId && removedIds.has(settingsStripId)) {
+      setSettingsStripId(null);
+    }
+    const lastId = loadLastStripId();
+    if (lastId && removedIds.has(lastId)) {
+      saveLastStripId(remaining[0]?.id ?? null);
+    }
     setActiveTab('devices');
-    showNotice(t('Демо-ленты удалены', 'Demo strips removed'));
+    showNotice(t('Вы вышли из демо-режима', 'Exited demo mode'));
   };
 
   const handleOpenStrip = (id: string) => {
@@ -540,6 +563,9 @@ export default function App() {
     if (!target) return;
     tapHaptic(10);
     const nextPower = !target.power;
+    if (!nextPower) {
+      clearStripDispatchSlots(id);
+    }
     setStrips((prev) => prev.map((s) => (s.id === id ? { ...s, power: nextPower } : s)));
     void dispatchToStrips([{ ...target, power: nextPower }], (s) =>
       attachWifi(s, encodePower(target.protocol, nextPower), buildWledPowerPayload(nextPower)),
@@ -553,6 +579,9 @@ export default function App() {
     const targets = stripsRef.current.filter((s) => s.room.trim() === room);
     if (targets.length === 0) return;
     tapHaptic(12);
+    if (!nextPower) {
+      for (const target of targets) clearStripDispatchSlots(target.id);
+    }
     setStrips((prev) =>
       prev.map((s) => (s.room.trim() === room ? { ...s, power: nextPower } : s)),
     );
@@ -614,6 +643,9 @@ export default function App() {
     if (targets.length === 0) return;
     const targetIds = new Set(targets.map((t) => t.id));
     tapHaptic(12);
+    if (!nextPower) {
+      for (const target of targets) clearStripDispatchSlots(target.id);
+    }
     setStrips((prev) =>
       prev.map((s) =>
         targetIds.has(s.id) ? { ...s, power: nextPower, ...(explicitTargets ? { selected: true } : {}) } : s,
@@ -634,6 +666,7 @@ export default function App() {
     const poweredOn = stripsRef.current.filter((s) => s.power);
     if (poweredOn.length === 0) return;
     tapHaptic(16);
+    for (const target of poweredOn) clearStripDispatchSlots(target.id);
     setStrips((prev) => prev.map((s) => (s.power ? { ...s, power: false } : s)));
     void dispatchToStrips(poweredOn, (s) =>
       attachWifi(s, encodePower(s.protocol, false), buildWledPowerPayload(false)),
@@ -1512,12 +1545,15 @@ export default function App() {
       const pkt = encodeIdealMultEffect(code, spd, strip.rainbowDirection ?? 'ltr');
       await dispatchToStrips([{ ...strip, protocol: 'ideal-t2' }], () => pkt);
       if ((strip.idealBrightnessMode ?? 'light') === 'light') {
-        if (restoreLightTimerRef.current) window.clearTimeout(restoreLightTimerRef.current);
-        restoreLightTimerRef.current = window.setTimeout(() => {
+        const prevTimer = restoreLightTimersRef.current.get(strip.id);
+        if (prevTimer !== undefined) window.clearTimeout(prevTimer);
+        const timerId = window.setTimeout(() => {
+          restoreLightTimersRef.current.delete(strip.id);
           void dispatchToStrips([{ ...strip, protocol: 'ideal-t2' }], () =>
             encodeIdealLightCommand(strip.brightness),
           );
         }, 120);
+        restoreLightTimersRef.current.set(strip.id, timerId);
       }
       showNotice(t(`Тест эффекта: ${pkt.commandLabel}`, `Effect test: ${pkt.commandLabel}`));
       return;
@@ -1529,12 +1565,15 @@ export default function App() {
       : encodeColor(protocol, { r: 255, g: 0, b: 0 }, strip.brightness, strip.idealBrightnessMode, strip.rgbOrder);
     await dispatchToStrips([{ ...strip, protocol }], () => pkt);
     if (variant === 't1-red') {
-      if (restoreLightTimerRef.current) window.clearTimeout(restoreLightTimerRef.current);
-      restoreLightTimerRef.current = window.setTimeout(() => {
+      const prevTimer = restoreLightTimersRef.current.get(strip.id);
+      if (prevTimer !== undefined) window.clearTimeout(prevTimer);
+      const timerId = window.setTimeout(() => {
+        restoreLightTimersRef.current.delete(strip.id);
         void dispatchToStrips([{ ...strip, protocol }], () =>
           encodeBrightness('ideal-t1', strip.brightness, { r: 255, g: 0, b: 0 }),
         );
       }, 120);
+      restoreLightTimersRef.current.set(strip.id, timerId);
     }
     showNotice(t(`Тест отправлен: ${pkt.commandLabel}`, `Test sent: ${pkt.commandLabel}`));
   };
@@ -2035,6 +2074,25 @@ export default function App() {
     if (!target) return;
     const cmdLabel = t('Ручная HEX-команда', 'Manual HEX command');
 
+    if (target.connectionType === 'wifi') {
+      const msg = t(
+        'Ручные HEX-пакеты поддерживаются только для Bluetooth-контроллеров. WLED использует JSON API.',
+        'Raw HEX packets are only supported for Bluetooth controllers. WLED uses the JSON API.',
+      );
+      appendLog({
+        stripId: target.id,
+        stripName: target.name,
+        protocol: target.protocol,
+        commandLabel: cmdLabel,
+        hex: rawHexLabel,
+        encrypted: false,
+        delivery: 'error',
+        errorMessage: msg,
+      });
+      showNotice(msg);
+      return;
+    }
+
     if (target.connectionType === 'virtual') {
       appendLog({
         stripId: target.id,
@@ -2123,6 +2181,60 @@ export default function App() {
       />
 
       <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 pt-5 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:pt-7 md:pb-8">
+        <SwUpdateBanner
+          hasActiveControl={
+            hasActiveBackgroundMode ||
+            strips.some((s) => s.connectionType !== 'virtual' && s.connected)
+          }
+        />
+        {(() => {
+          const demoCount = strips.filter((s) => s.connectionType === 'virtual').length;
+          if (demoCount === 0) return null;
+          const realCount = strips.length - demoCount;
+          return (
+            <div
+              role="region"
+              aria-label={t('Демо-режим', 'Demo mode')}
+              className="mb-5 rounded-2xl sh-card border-sky-500/35 bg-sky-500/[0.08] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+              <div className="flex items-start sm:items-center gap-3 min-w-0">
+                <span className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center shrink-0 text-sky-600 dark:text-sky-300">
+                  <Sparkles className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-sky-900 dark:text-sky-100">
+                    {realCount === 0
+                      ? t(`Демо-режим (${demoCount})`, `Demo mode (${demoCount})`)
+                      : t(`В списке демо-ленты (${demoCount})`, `Demo strips active (${demoCount})`)}
+                  </p>
+                  <p className="text-xs text-sky-800/80 dark:text-sky-200/80">
+                    {realCount === 0
+                      ? t(
+                          'Команды имитируются и не отправляются на реальные ленты.',
+                          'Commands are simulated and not sent to real strips.',
+                        )
+                      : t(
+                          'Реальные ленты сохранятся при удалении демо-лент.',
+                          'Your real strips will stay when removing demo strips.',
+                        )}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleClearDemo}
+                className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold bg-sky-600 hover:bg-sky-500 dark:bg-sky-500 dark:hover:bg-sky-400 text-white dark:text-slate-950 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/70"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>
+                  {realCount === 0
+                    ? t('Выйти из демо', 'Exit demo')
+                    : t('Убрать демо', 'Remove demo')}
+                </span>
+              </button>
+            </div>
+          );
+        })()}
         {notice && (
           <div
             role="status"
